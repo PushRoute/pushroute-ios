@@ -26,7 +26,7 @@ struct URLSessionTransport: PushTransport {
     static let maxAnswer = 1 << 20
     var session = Self.session
     /// The version of the SDK, which goes in every call. The podspec says the same: a test looks at it.
-    static let version = "0.5.0"
+    static let version = "0.5.1"
     /// The system's own says the name of the app and the version of the system.
     static let userAgent = "pushroute-ios/\(version)"
 

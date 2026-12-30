@@ -56,7 +56,7 @@ and add the library `Pushroute` to the app target and to the notification servic
 a `Package.swift`:
 
 ```swift
-dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.5.0")],
+dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.5.1")],
 targets: [.target(name: "App", dependencies: [.product(name: "Pushroute", package: "pushroute-ios")])]
 ```
 
@@ -799,7 +799,7 @@ and no contacts.
 |---|---|
 | A random device id made by the SDK, and a random secret that proves later calls come from the same installation (the platform keeps only its hash) | Every call, and never to another address: a redirection is not followed |
 | The app's public key | Every call |
-| The name and the version of the SDK, as `pushroute-ios/0.5.0` | Every call |
+| The name and the version of the SDK, as `pushroute-ios/0.5.1` | Every call |
 | That it is iOS, the push token Apple gives the app, and whether the build is a development one | Registration |
 | The language (the system's first preferred language, or the one the app set) | Registration |
 | The time zone the phone is set to, as `America/Sao_Paulo`. It is a setting and not a place: the location is never read | Registration, and again when it changes |

@@ -5,6 +5,10 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-30
+
+No change to the calls was noted since 0.5.0.
+
 ## 0.5.0 - 2026-12-29
 
 From 0.4.0, change the version of the package. The calls are the same, and what the phone keeps is still good.

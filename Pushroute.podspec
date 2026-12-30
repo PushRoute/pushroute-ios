@@ -4,7 +4,7 @@
 Pod::Spec.new do |s|
   s.name = 'Pushroute'
   # Written by scripts/release.py. On main it is the last minor, and each release has its own.
-  s.version = '0.5.0'
+  s.version = '0.5.1'
   s.summary = 'iOS SDK of the Pushroute push platform: notifications, in-app messages and Live Activities.'
   s.description = <<~TEXT
     Registers the device, keeps its tags, groups and login in step with the platform, reports arrivals,
