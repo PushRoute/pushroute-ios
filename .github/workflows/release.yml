@@ -58,6 +58,14 @@ jobs:
           git push origin "refs/tags/$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "::notice::Published $version"
+      # The page of the version, with what is new.
+      - if: steps.tag.outputs.version != ''
+        run: |
+          git show "$VERSION:CHANGELOG.md" | awk -v v="$VERSION" '/^## /{on = ($2 == v); next} on' > "$RUNNER_TEMP/notes.md"
+          gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.tag.outputs.version }}
 
   # As an app gets it. The version is out by now: if this fails, the next one has the fix.
   install:
