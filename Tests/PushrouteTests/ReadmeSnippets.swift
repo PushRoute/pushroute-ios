@@ -136,6 +136,23 @@ private func blockClearing() async {
     await Push.Notifications.setBadge(0)         // the number on the app's icon; 0 takes it away
 }
 
+private func blockUsage() async {
+    // Who is using the app. The proof is a short-lived token signed by your backend.
+    Push.login(userId: "user-1", proof: proofFromYourBackend)
+
+    // Who to reach.
+    Push.User.addTags(["plan": "pro", "level": 3])
+    Push.User.joinGroup("offers")
+
+    // What came of it.
+    Push.trackOutcome("purchase", value: 19.90, id: order.id)
+
+    // What was tapped.
+    Push.Notifications.onClick { event in
+        print(event.messageId, event.buttonId ?? "opened", event.data)
+    }
+}
+
 private func block20() async {
     Push.trackOutcome("signup")
     Push.trackOutcome("purchase", value: 19.90, id: order.id)

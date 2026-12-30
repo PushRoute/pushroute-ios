@@ -1,7 +1,7 @@
 name: devices
 
 # The tests on iPhone simulators, so that what needs UIKit runs too: the oldest and the newest iOS that GitHub's runners
-# have. Before each release, every Monday, by hand, and on a pull request that changes this file. The versions are listed in the README, under Tests.
+# have. Before each release, every Monday, by hand, and on a pull request that changes this file. The versions are listed in docs/guide.md, under Tests.
 on:
   schedule:
     - cron: "0 7 * * 1"

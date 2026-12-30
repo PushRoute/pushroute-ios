@@ -39,7 +39,7 @@ A change that has to break one says so in its description, and a maintainer adds
 what is only for UIKit is not compared.
 
 `swift test` runs on macOS, where the code that needs UIKit is left out: the third line compiles it. The tests against a real server are in
-the [README](README.md#tests).
+the [guide](docs/guide.md#tests).
 
 ## A change
 
@@ -55,7 +55,7 @@ What you contribute is under the [Apache License 2.0](LICENSE) of the project (i
 
 - Every check passes, and what changed has a test.
 - An app that already uses the SDK compiles and works without a change.
-- A new public call has its doc comment, its line in `CHANGELOG.md` under "Unreleased", its place in the README, and its form for
+- A new public call has its doc comment, its line in `CHANGELOG.md` under "Unreleased", its place in the guide, and its form for
   Objective-C. If the Android SDK should have it too, it has an issue there.
 - What was not done or not tested is in the pull request, with its issue.
 

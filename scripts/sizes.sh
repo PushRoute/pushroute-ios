@@ -1,6 +1,6 @@
 #!/bin/sh
 # What the SDK adds to an app: its code and data, built for iPhones in Release, against a limit in bytes. A change that goes
-# over says so in its pull request and moves the limit, with the README's "What the SDK adds to an app".
+# over says so in its pull request and moves the limit, with the guide's "What the SDK adds to an app".
 set -eu
 cd "$(dirname "$0")/.."
 LIMIT=1638400

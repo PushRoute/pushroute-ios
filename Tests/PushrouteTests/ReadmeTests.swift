@@ -4,7 +4,7 @@ import XCTest
 
 private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-/// The code of the README is code that compiles, and that of the backend runs.
+/// The code of the README and of the guide is code that compiles, and that of the backend runs.
 final class ReadmeTests: XCTestCase {
     private func text(_ path: String) throws -> String { try String(contentsOf: repository.appendingPathComponent(path), encoding: .utf8) }
 
@@ -13,8 +13,8 @@ final class ReadmeTests: XCTestCase {
         text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("import ") }
     }
 
-    private func blocks(_ language: String) throws -> [[String]] {
-        try text("README.md").components(separatedBy: "```\(language)\n").dropFirst().map { lines($0.components(separatedBy: "```")[0]) }
+    private func blocks(_ language: String, of path: String = "docs/guide.md") throws -> [[String]] {
+        try text(path).components(separatedBy: "```\(language)\n").dropFirst().map { lines($0.components(separatedBy: "```")[0]) }
     }
 
     private func has(_ source: [String], _ block: [String]) -> Bool {
@@ -26,7 +26,7 @@ final class ReadmeTests: XCTestCase {
     /// what needs UIKit, only when they are built for iOS.
     func testEveryBlockOfSwiftIsCompiled() throws {
         let source = lines(try text("Tests/PushrouteTests/ReadmeSnippets.swift"))
-        let all = try blocks("swift").filter { !$0.joined().contains(".package(url:") }
+        let all = try (blocks("swift") + blocks("swift", of: "README.md")).filter { !$0.joined().contains(".package(url:") }
         XCTAssertGreaterThan(all.count, 20)
         for block in all { XCTAssertTrue(has(source, block), "not in ReadmeSnippets.swift:\n\(block.joined(separator: "\n"))") }
     }
@@ -43,7 +43,7 @@ final class ReadmeTests: XCTestCase {
     /// the comments of the code. The other SDKs and the documentation check the same one.
     func testEveryExampleHasTheSameAddress() throws {
         let pattern = try NSRegularExpression(pattern: #"https://[a-z0-9.-]*push\.example\.com[^"\s)`]*"#)
-        for path in ["README.md", "Sources/Pushroute/Push.swift", "Example/PushExample/PushExampleApp.swift"] {
+        for path in ["README.md", "docs/guide.md", "Sources/Pushroute/Push.swift", "Example/PushExample/PushExampleApp.swift"] {
             let content = try text(path)
             let found = pattern.matches(in: content, range: NSRange(content.startIndex..., in: content)).map { String(content[Range($0.range, in: content)!]) }
             XCTAssertFalse(found.isEmpty, path)
@@ -51,9 +51,9 @@ final class ReadmeTests: XCTestCase {
         }
     }
 
-    /// The same list is in the tests of the SDK for Android: whoever knows one README finds the way in the other.
+    /// The same list is in the tests of the SDK for Android: whoever knows one guide finds the way in the other.
     func testTheSectionsAreThoseOfTheOtherSDK() throws {
-        let sections = try text("README.md").components(separatedBy: "\n").filter { $0.hasPrefix("## ") }.map { String($0.dropFirst(3)) }
+        let sections = try text("docs/guide.md").components(separatedBy: "\n").filter { $0.hasPrefix("## ") }.map { String($0.dropFirst(3)) }
         XCTAssertEqual(sections, [
             "Five minutes", "Install", "The calls", "The login proof, in your backend", "My notification does not arrive",
             "Waiting and trying again", "What a notification looks like", "What the SDK adds to an app", "Privacy",

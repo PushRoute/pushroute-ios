@@ -24,7 +24,8 @@ PLACES = [
     PODSPEC,
     ("Sources/Pushroute/PushServer.swift", r'static let version = "', '"'),
     ("README.md", r'pushroute-ios\.git", from: "', '"'),
-    ("README.md", r"`pushroute-ios/", "`"),
+    ("docs/guide.md", r'pushroute-ios\.git", from: "', '"'),
+    ("docs/guide.md", r"`pushroute-ios/", "`"),
 ]
 
 

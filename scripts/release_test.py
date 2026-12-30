@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-FILES = ["Pushroute.podspec", "Sources/Pushroute/PushServer.swift", "README.md"]
+FILES = ["Pushroute.podspec", "Sources/Pushroute/PushServer.swift", "README.md", "docs/guide.md"]
 CHANGELOG = "# Changelog\n\n## Unreleased\n\n### Fixed\n\n- One thing.\n\n## 0.4.0 - 2026-12-21\n\n- Old.\n"
 
 
