@@ -1,0 +1,40 @@
+name: Bug
+description: Something does not do what the documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is public. Leave out keys, push tokens, device ids and anything about real people.
+        A vulnerability goes in private: Security tab, "Report a vulnerability".
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what should happen
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The shortest steps or code that show it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the SDK
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Phone or simulator, system version and build tools
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log of the SDK
+      description: At the debug level (`Push.setLogLevel`). Read it before pasting it.
+      render: text

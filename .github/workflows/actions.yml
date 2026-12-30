@@ -1,0 +1,19 @@
+# Refuses a workflow that uses an action by tag or branch: see scripts/check-pinned-actions.sh.
+name: actions
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  pinned:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./scripts/check-pinned-actions.sh

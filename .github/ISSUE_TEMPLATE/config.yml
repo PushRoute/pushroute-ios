@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/PushRoute/pushroute-ios/security/advisories/new
+    about: In private, never in an issue.
+  - name: Documentation
+    url: https://pushroute.dev/docs/
+    about: Setting up, every call, and what to look at when a notification does not arrive.

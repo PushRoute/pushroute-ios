@@ -1,0 +1,48 @@
+name: devices
+
+# The tests on iPhone simulators, so that what needs UIKit runs too: the oldest and the newest iOS that GitHub's runners
+# have. Before each release, every Monday, by hand, and on a pull request that changes this file. The versions are listed in the README, under Tests.
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths: [.github/workflows/devices.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devices-${{ github.workflow }}-${{ github.ref }}
+  # Not those of a release, which wait for each other.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  devices:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "iOS 18", runner: macos-15, runtime: iOS-18-5 }
+          - { name: "iOS 26", runner: macos-26, runtime: iOS-26-5 }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: An iPhone with that iOS
+        id: device
+        env:
+          RUNTIME: com.apple.CoreSimulator.SimRuntime.${{ matrix.runtime }}
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r --arg runtime "$RUNTIME" '.devices[$runtime][]? | select(.name | startswith("iPhone")) | .udid' | head -1)
+          if [ -z "$id" ]; then
+            echo "::error::No iPhone simulator with $RUNTIME on this runner"
+            xcrun simctl list runtimes
+            exit 1
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - run: xcodebuild test -scheme Pushroute -destination "platform=iOS Simulator,id=${{ steps.device.outputs.id }}" -quiet

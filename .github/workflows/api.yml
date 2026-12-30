@@ -1,0 +1,48 @@
+name: api
+
+# An app compiles after an update: no public call is removed or changed. A pull request that has to break one says so in its
+# description and carries the label `api-break`, which a maintainer adds. Before a release it is compared with the last one, and
+# only another major or minor may break.
+on:
+  pull_request:
+    # A label added or taken away runs the check again.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-${{ github.workflow }}-${{ github.ref }}
+  # Not those of a release, which wait for each other.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  api:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # It builds for macOS: what is only for UIKit is not compared.
+      - name: No public call is removed or changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          ALLOWED: ${{ contains(github.event.pull_request.labels.*.name, 'api-break') }}
+        run: |
+          if [ -z "$BASE" ]; then
+            BASE=$(./scripts/release.py last)
+            next=$(./scripts/release.py next)
+            if [ "${BASE%.*}" != "${next%.*}" ]; then ALLOWED=true; fi
+            echo "$next, against $BASE"
+          fi
+          if swift package diagnose-api-breaking-changes "$BASE"; then
+            exit 0
+          elif [ "$ALLOWED" = "true" ]; then
+            echo "::warning::The public API changes, and the label api-break or another major or minor allows it."
+          else
+            echo "::error::A public call is removed or changed. If it has to be, say so in the description and add the label api-break. For a release, raise the minor."
+            exit 1
+          fi

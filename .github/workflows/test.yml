@@ -1,0 +1,47 @@
+name: test
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  # Not those of a release, which wait for each other.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift build
+      - run: swift test
+      - run: xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build
+      # The code of the README that needs UIKit is compiled only here.
+      - run: xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build-for-testing
+      # Swift 6 language mode, strict concurrency: the package is compiled in Swift 5 mode for apps, and must stay clean in 6.
+      - run: xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build SWIFT_VERSION=6
+      # What the SDK adds to an app stays under its limit.
+      - run: ./scripts/sizes.sh
+      # The example app, with its extension and its Objective-C, as a developer opens it.
+      - run: xcodebuild -project Example/PushExample.xcodeproj -scheme PushExample -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+  # Every released version has its section in CHANGELOG.md, which the page of changes of the documentation is made from, and
+  # the script that makes a release does what it says.
+  changelog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: ./scripts/check-changelog.sh
+      - run: ./scripts/release.py check
+      - run: python3 scripts/release_test.py
