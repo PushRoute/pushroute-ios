@@ -1,0 +1,85 @@
+# Each push to main is a new version, with nobody in between: the same commit passes every check, and then it gets its tag, which
+# is the publication for Swift Package Manager. A push whose last commit says [skip ci] publishes nothing: GitHub does not
+# start this. The version is worked out by scripts/release.py.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, and never cancelled half way. Of several that wait GitHub keeps the last, which has the commits of the others.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  actions:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/actions.yml
+  test:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/test.yml
+  api:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/api.yml
+  devices:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/devices.yml
+
+  tag:
+    needs: [actions, test, api, devices]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      # With its credentials, which push the tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # The commit with the number of the version is only in the tag, and main does not move. A push made with the token of a
+      # workflow starts no other one.
+      - id: tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          version=$(./scripts/release.py tag)
+          if [ -z "$version" ]; then
+            echo "::notice::This commit is already in a release: nothing to publish."
+            exit 0
+          fi
+          # Without force: a tag that exists stays where it is, and this fails.
+          git push origin "refs/tags/$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "::notice::Published $version"
+
+  # As an app gets it. The version is out by now: if this fails, the next one has the fix.
+  install:
+    needs: tag
+    if: needs.tag.outputs.version != ''
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: An app that asks for this version gets it, and compiles
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          mkdir -p app/Sources/App
+          cd app
+          echo 'import Pushroute' > Sources/App/App.swift
+          cat > Package.swift <<END
+          // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(name: "App", platforms: [.iOS(.v15), .macOS(.v13)],
+              products: [.library(name: "App", targets: ["App"])],
+              dependencies: [.package(url: "https://github.com/$GITHUB_REPOSITORY.git", exact: "$VERSION")],
+              targets: [.target(name: "App", dependencies: [.product(name: "Pushroute", package: "pushroute-ios")])])
+          END
+          swift build
+          xcodebuild -scheme App -destination 'generic/platform=iOS' -quiet build
