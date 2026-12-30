@@ -1,0 +1,42 @@
+# What only a pull request has: its title, which becomes the commit on main, and the dependencies that it brings.
+name: pull request
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: Title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The title says the type of the change
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|docs|test|ci|build|refactor|perf|chore'
+          if printf '%s' "$TITLE" | grep -qE "^($types)(\([a-z0-9-]+\))?!?: [^ ].*[^ .]$"; then exit 0; fi
+          echo "::error::The title becomes the commit on main. Write it as 'type: what changes', with no full stop. Types: ${types//|/, }. See CONTRIBUTING.md."
+          exit 1
+
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Refuses a new dependency with a known vulnerability, or with a licence that an app could not take.
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          allow-licenses: Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC

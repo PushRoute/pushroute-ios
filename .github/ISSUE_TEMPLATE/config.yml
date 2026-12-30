@@ -3,6 +3,12 @@ contact_links:
   - name: Report a vulnerability
     url: https://github.com/PushRoute/pushroute-ios/security/advisories/new
     about: In private, never in an issue.
+  - name: My notification does not arrive
+    url: https://github.com/PushRoute/pushroute-ios/blob/main/docs/guide.md#my-notification-does-not-arrive
+    about: What to look at, in order. Most of the time the answer is here.
   - name: Documentation
-    url: https://pushroute.dev/docs/
-    about: Setting up, every call, and what to look at when a notification does not arrive.
+    url: https://pushroute.dev/docs/start/ios/
+    about: Setting up, and every call.
+  - name: Something about your account or your team
+    url: mailto:support@pushroute.dev
+    about: The console, the plan, or anything with private data. An issue is public.

@@ -1,6 +1,6 @@
-name: Feature
+name: Feature request
 description: Something the SDK does not do and should.
-labels: [enhancement]
+labels: [enhancement, triage]
 body:
   - type: textarea
     id: want
@@ -21,3 +21,20 @@ body:
       label: How we would know it is done
     validations:
       required: true
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you make it?
+      description: Wait for a maintainer to agree on the design before writing it.
+      options: ["No", "Yes, with some guidance", "Yes"]
+    validations:
+      required: true
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before sending it
+      options:
+        - label: I looked for the same thing in the open and closed issues.
+          required: true
+        - label: There are no keys, push tokens, device ids or data of real people in it.
+          required: true

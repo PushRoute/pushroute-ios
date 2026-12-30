@@ -1,6 +1,6 @@
-name: Bug
+name: Bug report
 description: Something does not do what the documentation says.
-labels: [bug]
+labels: [bug, triage]
 body:
   - type: markdown
     attributes:
@@ -29,7 +29,15 @@ body:
   - type: input
     id: system
     attributes:
-      label: Phone or simulator, system version and build tools
+      label: Device, system version and build tools
+      placeholder: iPhone 17, iOS 26.2, Xcode 26.1, Swift Package Manager
+    validations:
+      required: true
+  - type: dropdown
+    id: before_this
+    attributes:
+      label: Did it work in an earlier version?
+      options: ["I do not know", "It never worked", "Yes, and it stopped with an update"]
     validations:
       required: true
   - type: textarea
@@ -38,3 +46,12 @@ body:
       label: Log of the SDK
       description: At the debug level (`Push.setLogLevel`). Read it before pasting it.
       render: text
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before sending it
+      options:
+        - label: I looked for the same thing in the open and closed issues.
+          required: true
+        - label: There are no keys, push tokens, device ids or data of real people in it.
+          required: true

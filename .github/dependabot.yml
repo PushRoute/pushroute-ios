@@ -1,0 +1,13 @@
+# The actions of the workflows are fixed to a commit, and this proposes the next one, once a month and together.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+    labels: [dependencies]

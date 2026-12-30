@@ -1,0 +1,34 @@
+name: Question
+description: How to do something with the SDK, when the documentation does not say it.
+labels: [question, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is public. For your account, your plan or anything private, write to support@pushroute.dev.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you want to do
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+      description: The code, and the page of the documentation that you followed.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the SDK
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before sending it
+      options:
+        - label: I looked for the same thing in the open and closed issues.
+          required: true
+        - label: There are no keys, push tokens, device ids or data of real people in it.
+          required: true

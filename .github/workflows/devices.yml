@@ -1,14 +1,13 @@
 name: devices
 
 # The tests on iPhone simulators, so that what needs UIKit runs too: the oldest and the newest iOS that GitHub's runners
-# have. Before each release, every Monday, by hand, and on a pull request that changes this file. The versions are listed in docs/guide.md, under Tests.
+# have. On each pull request, before each release, every Monday and by hand. The versions are listed in docs/guide.md, under Tests.
 on:
   schedule:
     - cron: "0 7 * * 1"
   workflow_dispatch:
   workflow_call:
   pull_request:
-    paths: [.github/workflows/devices.yml]
 
 permissions:
   contents: read
