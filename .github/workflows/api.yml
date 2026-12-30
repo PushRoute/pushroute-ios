@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   api:
+    name: Public API
     runs-on: macos-15
     timeout-minutes: 20
     steps:

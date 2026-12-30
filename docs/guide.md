@@ -25,7 +25,7 @@ struct MyApp: App {
     @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var delegate
 
     init() {
-        Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.push.example.com")!)
+        Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.pushroute.dev")!)
     }
 
     var body: some Scene {
@@ -77,7 +77,7 @@ it a subclass of `PushAppDelegate` and call `super` in the methods you override,
 ```swift
 func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
     UNUserNotificationCenter.current().delegate = self   // before the launch ends
-    Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.push.example.com")!)
+    Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.pushroute.dev")!)
     return true
 }
 
@@ -148,7 +148,7 @@ Pictures, videos, sounds, buttons and replies need no capability, only the exten
 ### Setting up
 
 ```swift
-Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.push.example.com")!)
+Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.pushroute.dev")!)
 let id = Push.deviceId          // for support; nil after eraseData()
 ```
 
@@ -588,7 +588,7 @@ A `PushError` has the domain `Pushroute.PushError` and the codes 1 (not initiali
 ```objc
 @import Pushroute;
 
-[PRPush initializeWithAppId:@"my-app" appKey:@"pk_..." baseURL:[NSURL URLWithString:@"https://api.push.example.com"]
+[PRPush initializeWithAppId:@"my-app" appKey:@"pk_..." baseURL:[NSURL URLWithString:@"https://api.pushroute.dev"]
                     options:@{@"opensLinks": @YES}];   // and keychainAccessGroup, tokenRequest: @"onceAllowed"
 [PRPush addTags:@{@"plan": @"pro", @"level": @3}];
 [PRPush onClick:^(NSDictionary *event) { NSLog(@"%@", event[@"messageId"]); }];
@@ -948,7 +948,7 @@ the build for iOS, `xcodebuild -scheme Pushroute -destination 'generic/platform=
 proofs of the backend are made with `node`, `go` and `python3`, whichever there is; `PUSH_TEST_PYTHON` names a Python that
 has PyJWT.
 
-Before each release and every Monday, the workflow `devices` runs them on iPhone simulators, where the parts with UIKit run too:
+On each pull request, before each release and every Monday, the workflow `devices` runs them on iPhone simulators, where the parts with UIKit run too:
 
 | Version | |
 |---|---|

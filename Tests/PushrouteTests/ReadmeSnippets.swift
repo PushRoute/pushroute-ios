@@ -24,7 +24,7 @@ private func ownActivity() async throws {
 }
 #endif
 
-private let url = URL(string: "https://api.push.example.com")!
+private let url = URL(string: "https://api.pushroute.dev")!
 private let proofFromYourBackend = "", openConversation = ""
 private let order = (id: "order-1", total: 1)
 
@@ -36,7 +36,7 @@ private struct MyBackend: Sendable {
 private let myBackend = MyBackend()
 
 private func block4() async {
-    Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.push.example.com")!)
+    Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.pushroute.dev")!)
     let id = Push.deviceId          // for support; nil after eraseData()
 }
 
@@ -216,7 +216,7 @@ struct MyApp: App {
     @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var delegate
 
     init() {
-        Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.push.example.com")!)
+        Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.pushroute.dev")!)
     }
 
     var body: some Scene {
@@ -261,7 +261,7 @@ final class MyDelegate: PushAppDelegate {
 private final class ByHand: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self   // before the launch ends
-        Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.push.example.com")!)
+        Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.pushroute.dev")!)
         return true
     }
 

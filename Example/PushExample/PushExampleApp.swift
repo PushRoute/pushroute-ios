@@ -6,7 +6,7 @@ import SwiftUI
 enum Config {
     static let appId = "demo"
     static let appKey = "pk_replace_me"
-    static let baseURL = URL(string: "https://api.push.example.com")!
+    static let baseURL = URL(string: "https://api.pushroute.dev")!
 }
 
 @main

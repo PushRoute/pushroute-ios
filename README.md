@@ -3,12 +3,16 @@
 [![Release](https://img.shields.io/github/v/release/PushRoute/pushroute-ios?label=release)](https://github.com/PushRoute/pushroute-ios/releases)
 [![Platform](https://img.shields.io/badge/iOS-15%2B-lightgrey)](#requirements)
 [![Swift](https://img.shields.io/badge/Swift-5.9%2B-orange)](#requirements)
+[![Tests](https://github.com/PushRoute/pushroute-ios/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/PushRoute/pushroute-ios/actions/workflows/test.yml)
+[![CodeQL](https://github.com/PushRoute/pushroute-ios/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/PushRoute/pushroute-ios/actions/workflows/codeql.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 The native iOS SDK for [Pushroute](https://pushroute.dev): push notifications, in-app messages and Live Activities, with
 audience targeting and outcome tracking.
 
 [Documentation](https://pushroute.dev/docs/start/ios/) · [Guide](docs/guide.md) · [Changelog](CHANGELOG.md) · [Android SDK](https://github.com/PushRoute/pushroute-android)
+
+> **Beta.** Tested with unit tests, on iPhone simulators and against the platform's server.
 
 ## Features
 
@@ -61,7 +65,7 @@ struct MyApp: App {
     @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var delegate
 
     init() {
-        Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.push.example.com")!)
+        Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https://api.pushroute.dev")!)
     }
 
     var body: some Scene {
@@ -119,14 +123,33 @@ Push.Notifications.onClick { event in
 
 A complete app with its extension is in [Example](Example).
 
+## Getting help
+
+| | |
+|---|---|
+| Something fails | [Bug report](https://github.com/PushRoute/pushroute-ios/issues/new?template=bug_report.yml) |
+| An idea | [Feature request](https://github.com/PushRoute/pushroute-ios/issues/new?template=feature_request.yml) |
+| A question | [Question](https://github.com/PushRoute/pushroute-ios/issues/new?template=question.yml) |
+| A vulnerability | In private: [SECURITY.md](SECURITY.md) |
+| Your account or private data | support@pushroute.dev |
+
+More in [SUPPORT.md](SUPPORT.md).
+
 ## Versioning
 
-[Semantic Versioning](https://semver.org). Public API is compared on every change, and a call is deprecated before it is removed. Each
-version is a [release](https://github.com/PushRoute/pushroute-ios/releases) with its notes.
+[Semantic Versioning](https://semver.org). The public API is compared on every change, and a call is deprecated before it is removed. Each
+version is a [release](https://github.com/PushRoute/pushroute-ios/releases) with its notes, and the [changelog](CHANGELOG.md) has them all.
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers setup and checks. Report vulnerabilities in private: [SECURITY.md](SECURITY.md).
+Contributions are welcome, and issues are where they start. Every change from outside comes in a pull request, with the review of a maintainer
+and every check green: tests, public API, CodeQL and dependencies. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up, each check, and
+how a version is released. Everybody follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+The package has no third-party dependencies, and the tag of a version never moves. The code is read by CodeQL on each pull request and every week.
+Report a vulnerability in private: [SECURITY.md](SECURITY.md).
 
 ## License
 

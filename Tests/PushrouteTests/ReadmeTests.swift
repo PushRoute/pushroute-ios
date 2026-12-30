@@ -42,12 +42,12 @@ final class ReadmeTests: XCTestCase {
     /// One address of the platform in every example, the form the documentation uses: the README, the example app and
     /// the comments of the code. The other SDKs and the documentation check the same one.
     func testEveryExampleHasTheSameAddress() throws {
-        let pattern = try NSRegularExpression(pattern: #"https://[a-z0-9.-]*push\.example\.com[^"\s)`]*"#)
+        let pattern = try NSRegularExpression(pattern: #"https://[a-z0-9.-]*api\.pushroute\.dev[^"\s)`]*"#)
         for path in ["README.md", "docs/guide.md", "Sources/Pushroute/Push.swift", "Example/PushExample/PushExampleApp.swift"] {
             let content = try text(path)
             let found = pattern.matches(in: content, range: NSRange(content.startIndex..., in: content)).map { String(content[Range($0.range, in: content)!]) }
             XCTAssertFalse(found.isEmpty, path)
-            XCTAssertEqual(Set(found), ["https://api.push.example.com"], path)
+            XCTAssertEqual(Set(found), ["https://api.pushroute.dev"], path)
         }
     }
 

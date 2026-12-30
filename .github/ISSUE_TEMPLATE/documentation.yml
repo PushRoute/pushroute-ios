@@ -1,0 +1,21 @@
+name: Documentation
+description: Something in the README, the guide or the comments of the code is wrong, missing or hard to follow.
+labels: [documentation, triage]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The address of the page, or the file and its section.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What is wrong or missing
+    validations:
+      required: true
+  - type: textarea
+    id: better
+    attributes:
+      label: How it would read better

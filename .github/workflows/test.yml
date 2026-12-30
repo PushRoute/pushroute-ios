@@ -3,6 +3,10 @@ name: test
 on:
   pull_request:
   workflow_call:
+  # main as it is, also after a push that publishes nothing.
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,6 +18,7 @@ concurrency:
 
 jobs:
   test:
+    name: Build and test
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -35,6 +40,7 @@ jobs:
   # Every released version has its section in CHANGELOG.md, which the page of changes of the documentation is made from, and
   # the script that makes a release does what it says.
   changelog:
+    name: Changelog and version
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

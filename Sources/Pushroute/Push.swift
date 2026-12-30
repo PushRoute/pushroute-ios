@@ -12,7 +12,7 @@ public enum Push {
     /// same values does nothing. It never shows the permission question.
     /// - Parameters:
     ///   - appKey: the app's public key. It is not a secret.
-    ///   - baseURL: the root of the platform's API for the SDK, as in `https://api.push.example.com`.
+    ///   - baseURL: the root of the platform's API for the SDK, as in `https://api.pushroute.dev`.
     ///   - keychainAccessGroup: a keychain group shared with the notification service
     ///     extension, with its team prefix. Nil: the first group of the entitlements.
     ///   - tokenRequest: when to ask the system for the push token. By default always.
