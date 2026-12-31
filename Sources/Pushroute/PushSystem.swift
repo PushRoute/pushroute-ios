@@ -9,7 +9,8 @@ import UIKit
 protocol PushSystem: Sendable {
     func permission() async -> PushPermission
     /// Shows the system's question the first time, and answers at once afterwards.
-    func requestPermission(provisional: Bool) async -> Bool
+    /// `critical` asks also for the alerts that sound over silence, which Apple allows to few apps.
+    func requestPermission(provisional: Bool, critical: Bool) async -> Bool
     /// Asks the system for this device's token. It never shows anything. The
     /// token arrives at the app delegate.
     func registerForRemoteNotifications()
@@ -32,6 +33,8 @@ protocol PushSystem: Sendable {
     func removeDelivered(_ isOurs: @escaping @Sendable ([AnyHashable: Any]) -> Bool) async -> Int
     /// The number on the app's icon. False when the system did not take it.
     func setBadge(_ count: Int) async -> Bool
+    /// The system forgets the people of the messages with a `conversation`.
+    func forgetConversations()
     /// Runs `work`, and asks the system not to suspend the app before it ends.
     func stayAwake(while work: @escaping @Sendable () async -> Void)
     /// Calls back when the app comes to the front, the connection returns or the time zone changes.
@@ -40,11 +43,15 @@ protocol PushSystem: Sendable {
     func hasNotificationDelegate() async -> Bool
     /// The files of the app can be read: not so in a locked phone, for an app that protects them until it is unlocked.
     func protectedFilesAreReadable() -> Bool
+    /// Has the widgets and the controls of the app drawn again.
+    func redrawWidgets()
 }
 
 extension PushSystem {
     func hasNotificationDelegate() async -> Bool { true }
+    func forgetConversations() {}
     func protectedFilesAreReadable() -> Bool { true }
+    func redrawWidgets() {}
 }
 
 struct ApplePushSystem: PushSystem {
@@ -72,10 +79,13 @@ struct ApplePushSystem: PushSystem {
         }
     }
 
-    func requestPermission(provisional: Bool) async -> Bool {
+    func requestPermission(provisional: Bool, critical: Bool) async -> Bool {
         var options: UNAuthorizationOptions = [.alert, .sound, .badge]
         if provisional { options.insert(.provisional) }
-        return (try? await UNUserNotificationCenter.current().requestAuthorization(options: options)) ?? false
+        let center = UNUserNotificationCenter.current()
+        // Without the entitlement of Apple the system may refuse the whole question: then it is asked without this part.
+        if critical, let granted = try? await center.requestAuthorization(options: options.union(.criticalAlert)) { return granted }
+        return (try? await center.requestAuthorization(options: options)) ?? false
     }
 
     func registerForRemoteNotifications() {
@@ -155,6 +165,10 @@ struct ApplePushSystem: PushSystem {
     }
 
     func stayAwake(while work: @escaping @Sendable () async -> Void) { stayingAwake(while: work) }
+
+    func forgetConversations() { PushConversation.forget() }
+
+    func redrawWidgets() { SystemWidgets.redraw() }
 
     func hasNotificationDelegate() async -> Bool {
         #if canImport(UIKit) && !os(watchOS)

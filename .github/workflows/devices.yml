@@ -44,4 +44,4 @@ jobs:
             exit 1
           fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
-      - run: xcodebuild test -scheme Pushroute -destination "platform=iOS Simulator,id=${{ steps.device.outputs.id }}" -quiet
+      - run: xcodebuild test -scheme Pushroute-Package -destination "platform=iOS Simulator,id=${{ steps.device.outputs.id }}" -quiet

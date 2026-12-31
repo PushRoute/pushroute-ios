@@ -35,6 +35,32 @@ final class SilentTests: XCTestCase {
         XCTAssertEqual(answers.given, [true])
     }
 
+    func testOneForTheWidgetsDrawsThemAndDoesNotGoToTheApp() async {
+        let world = World()
+        let core = await world.launch()
+        let calls = Box<String>()
+        core.onSilent { calls.add($0.id); return true }
+        let answers = Answers()
+        let good: [AnyHashable: Any] = ["aps": ["content-available": 1], "push": ["id": "m1", "refresh": true] as [String: Any]]
+        XCTAssertTrue(core.arrivedInBackground(userInfo: good) { answers.add($0) })
+        XCTAssertEqual(answers.given, [true])
+        XCTAssertEqual(world.system.redrawn, 1)
+        // By the call of an app with its own delegate too.
+        XCTAssertTrue(core.arrivedInBackground(userInfo: good))
+        XCTAssertEqual(world.system.redrawn, 2)
+        // Only the JSON `true`, in a message of the platform that shows nothing.
+        let others: [[AnyHashable: Any]] = [
+            ["aps": ["content-available": 1], "push": ["id": "m2", "refresh": "true"] as [String: Any]],
+            ["aps": ["content-available": 1], "push": ["id": "m3", "refresh": 1] as [String: Any]],
+            ["aps": ["alert": "Hi"], "push": ["id": "m4", "refresh": true] as [String: Any]],
+            ["aps": ["content-available": 1], "push": ["refresh": true]],
+        ]
+        for one in others { _ = core.arrivedInBackground(userInfo: one) { answers.add($0) } }
+        XCTAssertEqual(world.system.redrawn, 2)
+        await answers.wait(for: 4)
+        XCTAssertEqual(calls.all.sorted(), ["m2", "m3"])
+    }
+
     func testWithNoHandlerTheSystemIsToldAtOnce() async {
         let world = World()
         let core = await world.launch()

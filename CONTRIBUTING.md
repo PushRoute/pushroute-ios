@@ -97,11 +97,13 @@ To run the main ones on your machine:
 ```
 swift build
 swift test
-xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build-for-testing
-xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build SWIFT_VERSION=6
+xcodebuild -scheme Pushroute-Package -destination 'generic/platform=iOS Simulator' build-for-testing
+xcodebuild -scheme Pushroute-Package -destination 'generic/platform=iOS Simulator' build SWIFT_VERSION=6
 xcodebuild -project Example/PushExample.xcodeproj -scheme PushExample -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 swift package diagnose-api-breaking-changes origin/main
 ```
+
+`./scripts/check-ios-code.sh` compiles most of the code that needs UIKit without Xcode: a first look, and not one of the checks.
 
 `swift test` runs on macOS, where the code that needs UIKit is left out: the third line compiles it, and `iOS 18` and `iOS 26` run it. The
 comparison of the API builds for macOS too, so what is only for UIKit is not compared. The tests against a real server are in the

@@ -26,12 +26,26 @@ public struct PushButton: Equatable, Sendable {
     }
 }
 
-/// What a notification of the platform carries for the app, under the key `push`.
+/// What a notification of the platform says, and what it carries for the app under the key `push`.
 /// Keys this version does not know are ignored, and a value of the wrong type
 /// counts as missing.
 public struct PushMessage: Equatable, Sendable {
     /// The id of the message on the platform.
     public let id: String
+    /// The title, as the message says it: a text that it names in the app is looked up in the language of the phone. Nil in
+    /// a silent message, as all that shows. What `willDeliver` of the service extension changes is not here.
+    public let title: String?
+    /// The text, as `title`.
+    public let body: String?
+    /// The line below the title, as `title`.
+    public let subtitle: String?
+    /// `"default"`, the name of a sound of the app, or `"none"` for a message that shows and makes no sound.
+    public let sound: String?
+    /// The number that the message puts on the icon of the app; 0 takes it away.
+    public let badge: Int?
+    /// A later message with the same one takes the place of this one: the id of the message when the sender gave no
+    /// other. The system says it only with the notification, so it is nil in a silent message and in one read with `init(userInfo:)`.
+    public private(set) var collapseId: String?
     /// This device was picked to confirm the arrival.
     public let receipt: Bool
     /// The address the message leads to, if it has one. Never `http` and the other schemes the platform refuses.
@@ -50,6 +64,10 @@ public struct PushMessage: Equatable, Sendable {
     public let group: String?
     /// The Android channel. Carried for completeness; iOS has no use for it.
     public let channel: String?
+    /// 2 to 5 pictures to go through inside the notification, or none. `PushNotificationContentExtension` shows them.
+    public let carousel: [PushPicture]
+    /// Who writes, in a message of a chat.
+    public let conversation: PushConversation?
 
     /// Nil for a notification that is not of this platform.
     public init?(userInfo: [AnyHashable: Any]) {
@@ -66,6 +84,13 @@ public struct PushMessage: Equatable, Sendable {
         // The id becomes part of an address, so nothing else is taken.
         guard let id = fields["id"] as? String, PushLimits.isId(id) else { return nil }
         self.id = id
+        let aps = userInfo["aps"] as? [String: Any]
+        title = PushTexts.said("title", in: userInfo)
+        body = PushTexts.said("body", in: userInfo)
+        subtitle = PushTexts.said("subtitle", in: userInfo)
+        let named = aps?["sound"] as? String ?? (aps?["sound"] as? [String: Any])?["name"] as? String
+        sound = named ?? (aps?["alert"] == nil ? nil : "none")
+        badge = (aps?["badge"] as? Int).flatMap { $0 >= 0 ? $0 : nil }
         receipt = Self.isTrue(fields["receipt"])
         url = Self.link(fields["url"])
         data = (fields["data"] as? [String: Any])?.compactMapValues { $0 as? String } ?? [:]
@@ -83,19 +108,27 @@ public struct PushMessage: Equatable, Sendable {
         }.prefix(3).map { $0 }
         group = fields["group"] as? String
         channel = fields["channel"] as? String
+        carousel = PushPicture.all(fields["carousel"])
+        conversation = PushConversation(fields["conversation"])
+    }
+
+    /// With the id the system has for the notification, which is what a later one replaces it by.
+    init?(userInfo: [AnyHashable: Any], identifier: String?) {
+        self.init(userInfo: userInfo)
+        collapseId = identifier?.isEmpty == false ? identifier : nil
     }
 
     /// Apple carries 4 KB: far more than that is no message.
     private static let maxPayload = 64 * 1024
 
     /// The system shows much less than this. By scalars: one character may hide a million of them.
-    private static func clipped(_ text: String, _ limit: Int) -> String {
+    static func clipped(_ text: String, _ limit: Int) -> String {
         guard let end = text.unicodeScalars.index(text.startIndex, offsetBy: limit, limitedBy: text.endIndex) else { return text }
         return String(text.unicodeScalars[..<end])
     }
 
     /// Only the JSON `true`: a 1 or a "true" is not an order to call the server.
-    private static func isTrue(_ value: Any?) -> Bool {
+    static func isTrue(_ value: Any?) -> Bool {
         guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
         return number.boolValue
     }
@@ -115,7 +148,7 @@ public struct PushMessage: Equatable, Sendable {
     private static let refusedSchemes: Set<String> = ["http", "javascript", "data", "file", "content", "intent", "blob", "about"]
 
     /// Something the extension fetches: only over https.
-    private static func file(_ value: Any?) -> URL? {
+    static func file(_ value: Any?) -> URL? {
         link(value).flatMap { $0.scheme?.lowercased() == "https" && $0.host?.isEmpty == false ? $0 : nil }
     }
 
@@ -135,7 +168,9 @@ public struct PushClickEvent: Equatable, Sendable {
     /// The text the person wrote, for a button with `isReply`. It is given to the app
     /// and to nobody else: the SDK does not send it, keep it or log it.
     public let replyText: String?
-    /// Where to go: the message's address, or the button's own when one was pressed.
+    /// The picture of the carousel that was tapped. Nil when it was the notification itself, or a button.
+    public let picture: PushPicture?
+    /// Where to go: the message's address, or the one of the button or the picture that was pressed.
     /// Nil for a button without one, which does not open the app.
     public let url: URL?
 
@@ -147,10 +182,10 @@ public struct PushClickEvent: Equatable, Sendable {
     /// for an action of a category of the app's own.
     public var button: PushButton? { message.buttons.first { $0.id == buttonId } }
 
-    init(message: PushMessage, buttonId: String?, replyText: String? = nil) {
-        (self.message, self.buttonId, self.replyText) = (message, buttonId, replyText)
+    init(message: PushMessage, buttonId: String?, replyText: String? = nil, picture: PushPicture? = nil) {
+        (self.message, self.buttonId, self.replyText, self.picture) = (message, buttonId, replyText, picture)
         let pressed = message.buttons.first { $0.id == buttonId }
-        url = pressed == nil ? message.url : pressed?.url
+        url = pressed == nil ? picture?.url ?? message.url : pressed?.url
     }
 }
 

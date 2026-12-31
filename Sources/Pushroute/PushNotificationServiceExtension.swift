@@ -1,4 +1,5 @@
 import Foundation
+import Intents
 import UserNotifications
 
 /// What the service extension does with one notification, apart from the
@@ -31,6 +32,20 @@ struct ServiceExtensionWorker: Sendable {
         server.timeout = 10
         if case .success = await server.send("POST", ["messages", message.id, "received"]) { return true }
         return false
+    }
+
+    /// The photo of who writes, in the time there is for everything that is fetched.
+    func fetchPhoto(_ address: URL) async -> MediaFile? {
+        let (fetch, limit) = (download, mediaTime)
+        return await withTaskGroup(of: MediaFile?.self) { group in
+            group.addTask { await fetch(address, .image) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+                return nil
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? nil
+        }
     }
 
     /// Leaves in `found` the best that could be had: the video or the sound, or
@@ -66,7 +81,8 @@ struct ServiceExtensionWorker: Sendable {
 
 /// The base class of the app's notification service extension. It confirms
 /// the arrival to the server when the notification asks for it, attaches the
-/// video, the sound or the image, and makes the buttons show.
+/// video, the sound or the image, makes the buttons and the carousel show, says who writes in a message of a chat, and puts the text of the
+/// message where it names one that the app does not have.
 ///
 ///     final class NotificationService: PushNotificationServiceExtension {}
 ///
@@ -87,6 +103,9 @@ open class PushNotificationServiceExtension: UNNotificationServiceExtension {
         var categories: any CategoryStore
         var sweep: @Sendable () -> Void
         var stayAwake: (@escaping @Sendable () async -> Void) -> Void
+        /// The app has the extension that draws a carousel.
+        var drawsCarousel: () -> Bool = { CarouselExtension.isInstalled }
+        var donate: @Sendable (INSendMessageIntent) async -> Void = { await PushConversation.donate($0) }
     }
 
     func makeParts() -> Parts {
@@ -104,20 +123,24 @@ open class PushNotificationServiceExtension: UNNotificationServiceExtension {
     private var message: PushMessage?
     private var category: String?
     private var found = FoundMedia()
+    /// Who writes.
+    private var writer: INSendMessageIntent?
     private var work: Task<Void, Never>?
 
     /// A subclass may change the notification here, last of all. It is called once, also
-    /// when the time ran out: then at once, with what there was, and it must return quickly.
+    /// when the time ran out: then at once, with what there was, and it must return quickly. The name and
+    /// the photo of who writes, in a message with `conversation`, are put after it.
     open func willDeliver(_ content: UNMutableNotificationContent, message: PushMessage?) {}
 
     override open func didReceive(
         _ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
     ) {
-        let received = PushMessage(userInfo: request.content.userInfo)
+        let received = PushMessage(userInfo: request.content.userInfo, identifier: request.identifier)
         let copy = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
         let media = FoundMedia()
+        PushTexts(userInfo: request.content.userInfo).put(on: copy)
         lock.lock()
-        (deliver, content, message, category, found) = (contentHandler, copy, received, nil, media)
+        (deliver, content, message, category, found, writer) = (contentHandler, copy, received, nil, media, nil)
         lock.unlock()
         guard let received else {
             finish()
@@ -131,12 +154,35 @@ open class PushNotificationServiceExtension: UNNotificationServiceExtension {
         if received.receipt { parts.stayAwake { await worker.confirm(received) } }
         // Only what may cross to the task: the category is made there.
         let (sweep, categories, sendTitle, owner) = (parts.sweep, parts.categories, replySendTitle, Owner(self))
+        let (carousel, donate, text) = (!received.carousel.isEmpty && parts.drawsCarousel(), parts.donate, copy.body)
+        if let conversation = received.conversation {
+            // The notifications of a conversation go together.
+            if copy.threadIdentifier.isEmpty { copy.threadIdentifier = conversation.id }
+            // Without the photo yet: it may be all there is when the time runs out.
+            written(by: conversation.intent(text: text, face: nil))
+        }
         let task = Task {
             sweep()
             async let fetched: Void = worker.fetchMedia(received, into: media)
-            if let buttons = received.notificationCategory(sendTitle: sendTitle) {
+            // Before anything that comes from outside: the time may run out in the middle.
+            if carousel {
+                // Its buttons are put by the extension that draws it.
+                let one = UNNotificationCategory(identifier: CarouselExtension.category, actions: [], intentIdentifiers: [], options: [])
+                await ButtonCategories.shared.register(one, in: categories)
+                owner.value?.registered(one.identifier)
+            } else if let buttons = received.notificationCategory(sendTitle: sendTitle) {
                 await ButtonCategories.shared.register(buttons, in: categories)
                 owner.value?.registered(buttons.identifier)
+            }
+            if let conversation = received.conversation {
+                var face: Data?
+                if let photo = conversation.sender.image, let file = await worker.fetchPhoto(photo) {
+                    face = PushConversation.face(file.url)
+                    try? FileManager.default.removeItem(at: file.url)
+                }
+                let intent = conversation.intent(text: text, face: face)
+                owner.value?.written(by: intent)
+                await donate(intent)
             }
             await fetched
             owner.value?.finish()
@@ -167,16 +213,22 @@ open class PushNotificationServiceExtension: UNNotificationServiceExtension {
         lock.unlock()
     }
 
+    private func written(by intent: INSendMessageIntent) {
+        lock.lock()
+        writer = intent
+        lock.unlock()
+    }
+
     /// Hands the notification to the system, once.
     private func finish() {
         lock.lock()
-        let (handler, ready, known, buttons, media) = (deliver, content, message, category, found)
+        let (handler, ready, known, buttons, media, intent) = (deliver, content, message, category, found, writer)
         (deliver, content) = (nil, nil)
         lock.unlock()
         guard let handler, let ready else { return }
         if let attachment = media.take() { ready.attachments = [attachment] }
         if let buttons { ready.categoryIdentifier = buttons }
         willDeliver(ready, message: known)
-        handler(ready)
+        handler(intent.map { PushConversation.put($0, on: ready) } ?? ready)
     }
 }

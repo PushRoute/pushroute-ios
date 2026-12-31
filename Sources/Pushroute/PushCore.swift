@@ -220,6 +220,10 @@ final class PushCore: @unchecked Sendable {
         /// Of the messages inside the app: they weigh more, and change less.
         var inAppStorage: any PushStorage = NoStorage()
         var secrets: @Sendable (_ accessGroup: String?) -> any PushSecretStore
+        /// The devices of the apps before this one.
+        var farewells: @Sendable (_ accessGroup: String?) -> any FarewellStore = { KeychainFarewellStore(accessGroup: $0) }
+        /// What the content extension leaves for the app.
+        var choices: @Sendable (_ accessGroup: String?) -> any PictureChoiceStore = { KeychainChoiceStore(accessGroup: $0) }
         var transport: any PushTransport
         var system: any PushSystem
         var now: @Sendable () -> Date = { Date() }
@@ -238,6 +242,7 @@ final class PushCore: @unchecked Sendable {
         var silentLimit: TimeInterval = 25
         /// How long the app's backend has to answer with a proof. Nothing else is sent meanwhile.
         var proofLimit: TimeInterval = 60
+        var inAppPictures = InAppPictures.live
 
         static let live = Environment(
             storage: DefaultsStorage(defaults: .standard),
@@ -247,6 +252,7 @@ final class PushCore: @unchecked Sendable {
 
     let environment: Environment
     let inAppStore: InAppStore
+    let farewells: Farewells
     /// Made when the app first speaks of it, or is set up.
     @MainActor private(set) lazy var inApp = makeInApp()
     private var log: PushLogger { environment.logger }
@@ -320,6 +326,7 @@ final class PushCore: @unchecked Sendable {
 
     init(environment: Environment) {
         self.environment = environment
+        farewells = Farewells(environment: environment)
         let notes = environment.storage.load()
         // Asked with the notes, and not later: a phone unlocked in between would pass for one with no notes. In a locked
         // phone the notes of an app that protects its files cannot be read, and that is no new installation.
@@ -581,6 +588,7 @@ final class PushCore: @unchecked Sendable {
             persisted.appId = new.appId
             configuration = new
             secrets = environment.secrets(new.keychainAccessGroup)
+            farewells.use(environment.farewells(new.keychainAccessGroup))
             identity = nil
             blocked = false
             return true
@@ -624,13 +632,13 @@ final class PushCore: @unchecked Sendable {
         }
     }
 
-    func requestPermission(provisional: Bool) async -> Bool {
+    func requestPermission(provisional: Bool, critical: Bool = false) async -> Bool {
         // Asking for notifications is a choice: an erased installation starts again.
         update {
             persisted.erased = false
             chosenUnread.startsAgain = true
         }
-        let granted = await environment.system.requestPermission(provisional: provisional)
+        let granted = await environment.system.requestPermission(provisional: provisional, critical: critical)
         await refresh()
         return granted
     }
@@ -654,7 +662,7 @@ final class PushCore: @unchecked Sendable {
     }
 
     func received(deviceToken: Data) {
-        let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+        let hex = deviceToken.hexadecimal
         guard !hex.isEmpty, hex.count <= PushLimits.token else {
             log.log(.warning, "the system gave a token the server does not take: \(hex.count) characters")
             return
@@ -681,6 +689,11 @@ final class PushCore: @unchecked Sendable {
     func arrivedInBackground(userInfo: [AnyHashable: Any], done: @escaping @Sendable (Bool) -> Void) -> Bool {
         guard arrivedInBackground(userInfo: userInfo) else { return false }
         let hasAlert = (userInfo["aps"] as? [String: Any])?["alert"] != nil
+        // It is for the widgets, and there is nothing in it for the app.
+        if Self.redraws(userInfo) {
+            done(true)
+            return true
+        }
         guard !hasAlert, let message = PushMessage(userInfo: userInfo), let handler = locked({ silentHandler }) else {
             done(false)
             return true
@@ -799,6 +812,9 @@ final class PushCore: @unchecked Sendable {
     }
 
     func logout() {
+        let someoneWas = locked { stateLocked().userId != nil }
+        // Who wrote to them is theirs. With nobody logged in there is nothing to forget at every launch.
+        if someoneWas { environment.system.forgetConversations() }
         update {
             // The next person did not open what this one did. With nobody logged in
             // nothing ends: many apps call this at every launch.
@@ -901,8 +917,8 @@ final class PushCore: @unchecked Sendable {
     /// A notification arrived with the app on screen. Nil: it is not of this
     /// platform. Otherwise whether to show it. The handlers run on the calling
     /// thread, which the system makes the main one, since it waits for the answer.
-    func willPresent(userInfo: [AnyHashable: Any]) -> Bool? {
-        guard let message = PushMessage(userInfo: userInfo) else { return nil }
+    func willPresent(userInfo: [AnyHashable: Any], identifier: String? = nil) -> Bool? {
+        guard let message = PushMessage(userInfo: userInfo, identifier: identifier) else { return nil }
         let event = PushForegroundEvent(message: message)
         let handlers = locked { Array(foregroundHandlers.values) }
         handlers.forEach { $0(event) }
@@ -910,20 +926,25 @@ final class PushCore: @unchecked Sendable {
     }
 
     /// The person did something with a notification. False: it is not of this platform.
-    func responded(userInfo: [AnyHashable: Any], action: String, text: String?) -> Bool {
+    func responded(userInfo: [AnyHashable: Any], identifier: String? = nil, action: String, text: String?) -> Bool {
         switch action {
         case UNNotificationDismissActionIdentifier: return PushMessage(userInfo: userInfo) != nil // swiped away: not an opening
-        case UNNotificationDefaultActionIdentifier: return clicked(userInfo: userInfo, button: nil)
-        default: return clicked(userInfo: userInfo, button: action, reply: text)
+        case UNNotificationDefaultActionIdentifier: return clicked(userInfo: userInfo, identifier: identifier, button: nil)
+        default: return clicked(userInfo: userInfo, identifier: identifier, button: action, reply: text)
         }
     }
 
     /// A notification or one of its buttons was tapped. False: it is not of this platform.
     /// - Parameter button: nil for the notification itself.
     @discardableResult
-    func clicked(userInfo: [AnyHashable: Any], button: String?, reply: String? = nil) -> Bool {
-        guard let message = PushMessage(userInfo: userInfo) else { return false }
-        let event = PushClickEvent(message: message, buttonId: button, replyText: reply?.isEmpty == true ? nil : reply)
+    func clicked(userInfo: [AnyHashable: Any], identifier: String? = nil, button: String?, reply: String? = nil) -> Bool {
+        guard let message = PushMessage(userInfo: userInfo, identifier: identifier) else { return false }
+        var picture: PushPicture?
+        if button == nil, !message.carousel.isEmpty {
+            let group = locked { configuration?.keychainAccessGroup }
+            picture = environment.choices(group).picture(of: message, now: environment.now())
+        }
+        let event = PushClickEvent(message: message, buttonId: button, replyText: reply?.isEmpty == true ? nil : reply, picture: picture)
         update { if !persisted.erased { persisted.lastOpened = .init(message: message.id, at: environment.now().timeIntervalSince1970) } }
         // An action of the app's own category may have a name the server does not take.
         report(.opened(message.id, button: button.flatMap { PushLimits.isId($0) ? $0 : nil }))
@@ -970,6 +991,7 @@ final class PushCore: @unchecked Sendable {
     @discardableResult
     func arrivedInBackground(userInfo: [AnyHashable: Any]) -> Bool {
         guard let message = PushMessage(userInfo: userInfo) else { return false }
+        if Self.redraws(userInfo) { environment.system.redrawWidgets() }
         // Somebody tries a message inside the app on this phone.
         let refreshes = message.data["pushroute.inApp"] != nil
         if refreshes { refreshInApp() }
@@ -984,7 +1006,13 @@ final class PushCore: @unchecked Sendable {
         return true
     }
 
-    private func report(_ event: PendingChange) {
+    /// A silent message that has the widgets of the app drawn again.
+    private static func redraws(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard (userInfo["aps"] as? [String: Any])?["alert"] == nil else { return false }
+        return PushMessage.isTrue((userInfo["push"] as? [String: Any])?["refresh"])
+    }
+
+    func report(_ event: PendingChange) {
         update {
             // An erased installation stays silent.
             guard !persisted.erased else { return }
@@ -1004,10 +1032,10 @@ final class PushCore: @unchecked Sendable {
     /// Deletes what the server keeps of this device, and then what is kept
     /// here. If the server cannot, it throws and nothing changes.
     func erase() async throws {
-        let (appId, known) = locked { () -> (String?, (any PushSecretStore)?) in
+        let (appId, accessGroup, known) = locked { () -> (String?, String?, (any PushSecretStore)?) in
             isErasing = true
             needsAnother = false
-            return (configuration?.appId, self.secrets)
+            return (configuration?.appId, configuration?.keychainAccessGroup, self.secrets)
         }
         defer {
             locked { isErasing = false }
@@ -1030,7 +1058,11 @@ final class PushCore: @unchecked Sendable {
             // asked to erase. What was asked before `initialize`, or came in a backup, goes.
             if notes == Persisted() { throw PushError.notInitialized }
         }
-        if let found, found.appId == app {
+        if known == nil { farewells.use(environment.farewells(nil)) }
+        // The one of another app is for its own server, which nobody waits for.
+        if let found, found.appId != app {
+            do { try farewells.add(found) } catch { throw PushError.keychainUnavailable }
+        } else if let found {
             if heldFor != nil { throw PushError.refused(status: 429) }
             let server = PushServer(installation: found, transport: environment.transport)
             switch await server.send("DELETE", ["device"]) {
@@ -1056,6 +1088,10 @@ final class PushCore: @unchecked Sendable {
             (identity, token, proofs, heldClicks, heldLink) = (nil, nil, [:], [], nil)
         }
         inAppStore.forget()
+        environment.inAppPictures.forget()
+        environment.system.forgetConversations()
+        _ = environment.choices(accessGroup).take()
+        farewells.kick(current: nil)
         log.log(.info, "erased: the server will not hear of this installation until something is asked again")
     }
 
@@ -1076,6 +1112,7 @@ final class PushCore: @unchecked Sendable {
     private func run() async {
         while true {
             await syncOnce()
+            farewells.kick(current: locked { identity?.deviceId })
             let again = locked { () -> Bool in
                 if needsAnother {
                     needsAnother = false
@@ -1181,6 +1218,7 @@ final class PushCore: @unchecked Sendable {
             let moved = found?.appId == configuration.appId && found?.baseURL != base
             if found?.appId != configuration.appId {
                 guard create else { return nil }
+                if let found { try farewells.add(found) }
                 found = Installation.new(appId: configuration.appId, appKey: configuration.appKey, baseURL: base)
                 try secrets.save(found!)
             } else if found?.appKey != configuration.appKey || found?.baseURL != base {
@@ -1496,9 +1534,9 @@ final class PushCore: @unchecked Sendable {
     }
 
     @MainActor private func makeInApp() -> InAppCenter {
-        let (system, log) = (environment.system, log)
+        let (system, log, pictures, uptime) = (environment.system, log, environment.inAppPictures, environment.uptime)
         let center = InAppCenter(store: inAppStore, environment: .init(
-            now: environment.now,
+            now: { uptime().seconds },
             wait: { seconds, work in
                 let task = Task { @MainActor in
                     try? await Task.sleep(nanoseconds: UInt64(max(seconds, 0) * 1_000_000_000))
@@ -1506,7 +1544,7 @@ final class PushCore: @unchecked Sendable {
                 }
                 return { task.cancel() }
             },
-            fetch: { await InAppPictures.live.fetch($0).flatMap(InAppPicture.init) },
+            fetch: { await pictures.picture($0) },
             canAsk: { [weak self] in
                 guard let self else { return false }
                 return self.locked { self.permissionKnown && (self.permission == .notAsked || self.permission == .provisional) }
@@ -1579,6 +1617,7 @@ final class PushCore: @unchecked Sendable {
             struct Happened: Encodable { let event: InAppReport.Event, ticket: String, button: String? }
             (method, path) = ("POST", ["in-app", report.campaign, "events"])
             body = try? JSONEncoder().encode(Happened(event: report.event, ticket: report.ticket, button: report.button))
+            headers["X-Ago"] = ago(item).map(String.init)
         }
 
         log.log(.debug, "\(method) \(path.joined(separator: "/"))")

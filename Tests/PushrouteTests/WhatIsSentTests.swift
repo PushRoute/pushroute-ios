@@ -70,7 +70,7 @@ final class WhatIsSentTests: XCTestCase {
     }
 
     /// The README's lines for the messages inside the app and for Live Activities: that a message was shown or closed and
-    /// the button pressed; the tokens of each type and each activity, its id, and that it is over.
+    /// the button pressed; the tokens of each type and each activity, its id, and that it is over; and that there is a widget, with its token and those of the controls.
     @MainActor func testMessagesInsideTheAppAndLiveActivitiesSendWhatTheREADMESays() async {
         let world = World()
         world.server.inApp = ["campaigns": [campaign("a"), campaign("b")], "refreshAfter": 3_600]
@@ -91,6 +91,7 @@ final class WhatIsSentTests: XCTestCase {
         await desk.allowsStarts(of: "Trip", token: "aa", channels: false)
         await desk.shows("trip-7", of: "Trip", token: "bb") { _ in }
         await desk.ended("trip-7")
+        await WidgetDesk(core: core, storage: FakeStorage()) { SeenWidgets(placed: PlacedWidgets(widgets: true, token: "cc", controls: ["dd"])) }.sync()
         await core.waitUntilIdle()
 
         let own = world.server.calls.filter { !["PUT /device", "GET /in-app"].contains($0.line) }
@@ -101,6 +102,7 @@ final class WhatIsSentTests: XCTestCase {
             "POST /in-app/*/events event,ticket",
             "PUT /device/activities/* token",
             "PUT /device/activity-types/* channels,token",
+            "PUT /device/widgets controls,token,widgets",
         ])
         // Whether a screen shows goes only with the registration.
         let headers = Set(own.flatMap { $0.headers.keys })

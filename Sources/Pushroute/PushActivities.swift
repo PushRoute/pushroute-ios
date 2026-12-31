@@ -142,11 +142,12 @@ private struct Follower<Attributes: ActivityAttributes & Sendable>: Sendable whe
         }
     }
 }
+#endif
 
 extension Data {
-    fileprivate var hexadecimal: String { map { String(format: "%02x", $0) }.joined() }
+    /// As a token goes to the server.
+    var hexadecimal: String { map { String(format: "%02x", $0) }.joined() }
 }
-#endif
 
 /// How an activity is, as the server answers it. The state is read as the system reads that of a
 /// push: with a plain decoder.

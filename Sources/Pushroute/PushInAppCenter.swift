@@ -13,7 +13,8 @@ import Foundation
 /// important first.
 @MainActor final class InAppCenter {
     struct Environment {
-        var now: @Sendable () -> Date
+        /// Seconds of the clock that only goes forward: a person may change the time of the phone.
+        var now: @Sendable () -> TimeInterval
         /// Runs something later, and answers how to take it back.
         var wait: @MainActor (_ seconds: TimeInterval, _ work: @escaping @MainActor () -> Void) -> (() -> Void)
         /// Brings the picture. Nil when it cannot, or takes too long.
@@ -33,12 +34,12 @@ import Foundation
     private var buttonHandlers: [Int: @MainActor (PushInAppButtonEvent) -> Void] = [:]
     private var nextHandler = 0
 
-    private struct Happened { let event: String?, at: Date }
-    private struct Pending { let campaign: InAppCampaign, due: Date }
+    private struct Happened { let event: String?, at: TimeInterval }
+    private struct Pending { let campaign: InAppCampaign, due: TimeInterval }
 
     private(set) var isPaused = false
     private var isActive = false
-    private var leftAt: Date?
+    private var leftAt: TimeInterval?
     /// What happened lately and showed nothing: the messages may still be on their way.
     private var happened: [Happened] = []
     private var pending: [Pending] = []
@@ -60,8 +61,8 @@ import Foundation
     func appIsActive() {
         guard !isActive else { return }
         isActive = true
-        let away = leftAt.map { environment.now().timeIntervalSince($0) }
-        if away.map({ !(0..<Self.session).contains($0) }) ?? true {
+        let away = leftAt.map { environment.now() - $0 }
+        if away.map({ $0 >= Self.session }) ?? true {
             // What waited since the last time is of the last time.
             pending = []
             happened = [Happened(event: nil, at: environment.now())]
@@ -131,12 +132,12 @@ import Foundation
             pending.append(Pending(campaign: campaign, due: now))
         }
         happened.removeAll { one in
-            guard (0..<Self.patience).contains(now.timeIntervalSince(one.at)) else { return true }
+            guard now - one.at < Self.patience else { return true }
             // In the order of the server, which is that of what matters most.
             let best = campaigns.filter { $0.test == nil && $0.event == one.event && isFree($0) && mayShow($0) }
                 .enumerated().max { ($0.element.priority, -$0.offset) < ($1.element.priority, -$1.offset) }?.element
             guard let best else { return false }
-            pending.append(Pending(campaign: best, due: one.at.addingTimeInterval(best.after)))
+            pending.append(Pending(campaign: best, due: one.at + best.after))
             return true
         }
 
@@ -149,7 +150,7 @@ import Foundation
             pending.removeAll { $0.campaign.key == next.campaign.key }
             prepare(next)
         } else if let first = pending.map(\.due).min() {
-            stopWaiting = environment.wait(first.timeIntervalSince(now)) { [weak self] in self?.step() }
+            stopWaiting = environment.wait(first - now) { [weak self] in self?.step() }
         }
     }
 

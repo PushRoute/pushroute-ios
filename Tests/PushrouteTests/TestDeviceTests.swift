@@ -52,6 +52,46 @@ final class TestDeviceTests: XCTestCase {
         await XCTAssertThrowsAsync(try await core.testDeviceCode(), PushTestDeviceError.tooManyRequests(retryAfter: 60))
     }
 
+    func testTheCodeAsADictionaryAndTheErrorsForABridge() {
+        let code = PushTestDeviceCode(code: "ABCDEFGHJK", expiresAt: Date(timeIntervalSince1970: 1_800_000_600))
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(code.dictionary))
+        XCTAssertEqual(code.dictionary["code"] as? String, "ABCDEFGHJK")
+        XCTAssertEqual(code.dictionary["formatted"] as? String, "ABCDE-FGHJK")
+        XCTAssertEqual(code.dictionary["expiresAt"] as? Double, 1_800_000_600)
+        let all: [PushTestDeviceError] = [
+            .notADevelopmentBuild, .notRegistered, .tooManyRequests(retryAfter: 60), .offline, .refused(status: 404, code: "not_found"),
+        ]
+        XCTAssertEqual(all.map { ($0 as NSError).code }, [1, 2, 3, 4, 5])
+        for error in all {
+            XCTAssertEqual((error as NSError).domain, "Pushroute.PushTestDeviceError")
+            XCTAssertFalse(error.localizedDescription.contains("operation couldn"), error.localizedDescription)
+        }
+        XCTAssertEqual((all[2] as NSError).userInfo["retryAfter"] as? Double, 60)
+        XCTAssertEqual((all[4] as NSError).userInfo["status"] as? Int, 404)
+        XCTAssertEqual((all[4] as NSError).userInfo["code"] as? String, "not_found")
+    }
+
+    func testObjectiveCAsksForTheCode() async {
+        let world = World()
+        let made = await core(world)
+        Push.stand.core = made
+        defer { Push.stand.core = nil }
+        XCTAssertTrue(PushObjC.responds(to: NSSelectorFromString("testDeviceCodeWithCompletion:")))
+        func ask() async -> String {
+            await withCheckedContinuation { answer in
+                PushObjC.testDeviceCode { code, error in
+                    XCTAssertTrue(Thread.isMainThread)
+                    answer.resume(returning: "\(code?["formatted"] ?? "-") \((error as NSError?)?.code ?? 0)")
+                }
+            }
+        }
+        var said = await ask()
+        XCTAssertEqual(said, "ABCDE-FGHJK 0")
+        world.server.offline = true
+        said = await ask()
+        XCTAssertEqual(said, "- 4")
+    }
+
     func testOnlyAProfileThatLetsADebuggerInIsDevelopment() {
         func profile(_ allows: Bool) -> Data {
             let plist = try! PropertyListSerialization.data(fromPropertyList: ["Entitlements": ["get-task-allow": allows]], format: .xml, options: 0)

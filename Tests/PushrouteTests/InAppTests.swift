@@ -46,10 +46,13 @@ func campaign(_ id: String, _ more: [String: Any] = [:]) -> [String: Any] {
     let store: InAppStore
     var center: InAppCenter!
     var reports: [String] = [], opened: [String] = [], asked = 0, canAsk = true
-    private var waits: [(at: Date, work: @MainActor () -> Void)?] = []
+    private var waits: [(at: TimeInterval, work: @MainActor () -> Void)?] = []
 
-    init() {
+    private let fetch: @Sendable (URL) async -> InAppPicture?
+
+    init(fetch: @escaping @Sendable (URL) async -> InAppPicture? = { _ in nil }) {
         let clock = clock
+        self.fetch = fetch
         store = InAppStore(storage: storage, now: { clock.now })
         store.use(appId: "demo", person: "ana")
         center = make(store)
@@ -58,13 +61,13 @@ func campaign(_ id: String, _ more: [String: Any] = [:]) -> [String: Any] {
     func make(_ store: InAppStore) -> InAppCenter {
         let clock = clock
         let center = InAppCenter(store: store, environment: .init(
-            now: { clock.now },
+            now: { clock.uptime.seconds },
             wait: { [unowned self] seconds, work in
-                waits.append((clock.now + seconds, work))
+                waits.append((clock.uptime.seconds + seconds, work))
                 let place = waits.count - 1
                 return { self.waits[place] = nil }
             },
-            fetch: { _ in nil }, canAsk: { [unowned self] in canAsk }, ask: { [unowned self] in asked += 1 },
+            fetch: fetch, canAsk: { [unowned self] in canAsk }, ask: { [unowned self] in asked += 1 },
             open: { [unowned self] in opened.append($0.absoluteString) },
             report: { [unowned self] in reports.append("\($0.campaign) \($0.event.rawValue)\($0.button.map { " " + $0 } ?? "")") }, log: { _ in }))
         center.stage = stage
@@ -81,7 +84,7 @@ func campaign(_ id: String, _ more: [String: Any] = [:]) -> [String: Any] {
     func pass(_ seconds: TimeInterval) {
         clock.advance(seconds)
         for place in waits.indices {
-            guard let wait = waits[place], wait.at <= clock.now else { continue }
+            guard let wait = waits[place], wait.at <= clock.uptime.seconds else { continue }
             waits[place] = nil
             wait.work()
         }
@@ -269,6 +272,47 @@ func campaign(_ id: String, _ more: [String: Any] = [:]) -> [String: Any] {
         let core = await world.launch()
         await sync(core)
         XCTAssertEqual(world.server.lines, ["PUT /device"])
+    }
+
+    /// The person changes the time of the phone, forward or back: what waits comes when it had to.
+    func testTheTimeOfThePhoneDoesNotMoveTheWaits() {
+        for change in [-90_000.0, 90_000] {
+            let phone = InAppPhone()
+            phone.center.appIsActive()
+            phone.give([campaign("cart", ["event": "cart", "after": 10])])
+            phone.center.trigger("cart")
+            phone.clock.setTime(by: change)
+            phone.pass(9)
+            XCTAssertEqual(phone.stage.shown, [], "\(change)")
+            phone.pass(1)
+            XCTAssertEqual(phone.stage.shown, ["cart"], "\(change)")
+        }
+        // Nor does it make a short absence a long one.
+        let phone = InAppPhone()
+        phone.center.appIsActive()
+        phone.pass(60)
+        phone.center.appIsAway()
+        phone.clock.setTime(by: 90_000)
+        phone.pass(60)
+        phone.center.appIsActive()
+        phone.give([campaign("open")])
+        XCTAssertEqual(phone.stage.shown, [])
+    }
+
+    func testTheSDKWaitsByTheClockThatOnlyGoesForward() async {
+        let world = World()
+        world.server.inApp = ["campaigns": [campaign("b", ["event": "x", "after": 60])], "refreshAfter": 3_600]
+        let core = await world.launch()
+        let stage = FakeStage()
+        core.inApp.stage = stage
+        core.inApp.appIsActive()
+        core.inApp.trigger("x")
+        world.clock.setTime(by: 61)
+        core.inApp.changed()
+        XCTAssertEqual(stage.shown, [])
+        world.clock.advance(61)
+        core.inApp.changed()
+        XCTAssertEqual(stage.shown, ["b"])
     }
 
     func testTheyAreAskedForOnceInAnHour() async {

@@ -605,7 +605,7 @@ final class RealServerTests: XCTestCase {
 }
 
 /// One phone with the SDK's real HTTP: only the keychain, the notes and the system are in memory.
-private final class Phone {
+final class Phone {
     let backend: Backend
     let system = FakeSystem()
     var secrets = FakeSecrets()
@@ -646,7 +646,7 @@ private final class Phone {
 }
 
 /// What the app's own backend does: it holds the server key and the login key.
-private final class Backend: @unchecked Sendable {
+final class Backend: @unchecked Sendable {
     struct Failure: Error { let call: String, status: Int, body: String }
 
     let url: URL
@@ -676,6 +676,10 @@ private final class Backend: @unchecked Sendable {
         let keys = try await json("POST", "/console/v1/teams/\(team ?? "")/apps", ["id": id, "name": "iOS SDK tests"], key: person)
         _ = try await json("PATCH", "/console/v1/apps/\(id)", ["receiptPercent": 100, "outcomes": ["purchase", "signup"]], key: person)
         (app, publicKey, serverKey) = (id, keys["publicKey"] as? String ?? "", keys["serverKey"] as? String ?? "")
+        // A server from before the keys with a name gives one with the app.
+        if serverKey.isEmpty {
+            serverKey = try await json("POST", "/console/v1/apps/\(id)/keys", ["name": "Tests", "role": "fullAccess", "reason": "the tests of the SDK"], key: person)["secret"] as? String ?? ""
+        }
         loginKey = try P256.Signing.PrivateKey(pemRepresentation: keys["loginKey"] as? String ?? "")
     }
 

@@ -22,6 +22,7 @@ NUMBER = r"\d+\.\d+\.\d+"
 PODSPEC = ("Pushroute.podspec", r"^  s\.version = '", "'")
 PLACES = [
     PODSPEC,
+    ("PushrouteCalls.podspec", *PODSPEC[1:]),
     ("Sources/Pushroute/PushServer.swift", r'static let version = "', '"'),
     ("README.md", r'pushroute-ios\.git", from: "', '"'),
     ("docs/guide.md", r'pushroute-ios\.git", from: "', '"'),

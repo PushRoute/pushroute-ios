@@ -65,6 +65,18 @@ final class RegistrationTests: XCTestCase {
         XCTAssertEqual(world.device.fields["allowed"] as? Bool, false)
     }
 
+    func testCriticalAlertsAreAskedForOnlyWhenTheAppSaysSo() async {
+        let world = World()
+        let core = await world.launch()
+        _ = await core.requestPermission(provisional: false)
+        XCTAssertEqual(world.system.askedCritical, 0)
+        let granted = await core.requestPermission(provisional: false, critical: true)
+        await core.waitUntilIdle()
+        XCTAssertTrue(granted)
+        XCTAssertEqual([world.system.asked, world.system.askedCritical], [2, 1])
+        XCTAssertEqual(core.state.permission, .granted)
+    }
+
     func testAProvisionalPermissionAllows() async {
         let world = World()
         let core = await world.launch()
@@ -855,9 +867,175 @@ final class RecoveryTests: XCTestCase {
         XCTAssertEqual(core.state.tags, [:])
         XCTAssertNotEqual(core.state.deviceId, oldId)
     }
+
+    /// Two apps, each with its server.
+    private final class Both: PushTransport, @unchecked Sendable {
+        let first: FakeServer
+        let second = FakeServer(app: "other")
+        init(_ first: FakeServer) { self.first = first }
+        func send(_ request: URLRequest) async throws -> HTTPAnswer {
+            try await (request.url!.path.contains("/apps/other/") ? second : first).send(request)
+        }
+    }
+
+    private func moved(_ world: World, _ core: PushCore) async {
+        core.configure(PushConfiguration(appId: "other", appKey: world.appKey, baseURL: world.baseURL))
+        await core.refresh()
+        await core.waitUntilIdle()
+        await core.farewells.waitUntilIdle()
+    }
+
+    func testAnotherAppIdErasesTheDeviceOfTheFirst() async {
+        let world = World()
+        let both = Both(world.server)
+        world.transport = both
+        let core = await settled(world)
+        let oldId = world.deviceId
+        XCTAssertEqual(Array(world.server.devices.keys), [oldId])
+
+        await moved(world, core)
+        XCTAssertTrue(world.server.devices.isEmpty)
+        XCTAssertEqual(world.server.lines.last, "DELETE /device")
+        XCTAssertEqual(Array(both.second.devices.keys), [core.state.deviceId!])
+        XCTAssertEqual(world.farewells.all, [])
+    }
+
+    func testTheDeviceOfTheFirstAppIsErasedInALaterLaunchToo() async {
+        let world = World()
+        let both = Both(world.server)
+        world.transport = both
+        let core = await settled(world)
+        world.server.offline = true
+        await moved(world, core)
+        XCTAssertTrue(core.state.isRegistered)
+        XCTAssertEqual(world.server.devices.count, 1)
+        XCTAssertEqual(world.farewells.all.count, 1)
+
+        world.server.offline = false
+        world.clock.advance(60)
+        await moved(world, world.process())
+        XCTAssertTrue(world.server.devices.isEmpty)
+        XCTAssertEqual(both.second.devices.count, 1)
+        XCTAssertEqual(world.farewells.all, [])
+    }
+
+    func testErasingDoesNotDependOnTheServerOfTheAppBefore() async throws {
+        let world = World()
+        let both = Both(world.server)
+        world.transport = both
+        let core = await settled(world)
+        world.server.offline = true
+        await moved(world, core)
+        try await core.erase()
+        XCTAssertTrue(both.second.devices.isEmpty)
+        XCTAssertNil(world.secrets.item)
+        XCTAssertTrue(core.state.deviceId == nil)
+
+        // The one before is still told, in a launch where the app asks for nothing.
+        XCTAssertEqual(world.farewells.all.count, 1)
+        world.server.offline = false
+        world.clock.advance(3_600)
+        await moved(world, world.process())
+        XCTAssertTrue(world.server.devices.isEmpty)
+        XCTAssertTrue(both.second.devices.isEmpty)
+        XCTAssertEqual(world.farewells.all, [])
+    }
+
+    func testErasingBeforeInitializeWithAnAppBefore() async throws {
+        let world = World()
+        let both = Both(world.server)
+        world.transport = both
+        let core = await settled(world)
+        world.server.offline = true
+        await moved(world, core)
+        world.server.offline = false
+        world.clock.advance(60)
+        let next = world.process()
+        try await next.erase()
+        await next.farewells.waitUntilIdle()
+        XCTAssertTrue(world.server.devices.isEmpty)
+        XCTAssertTrue(both.second.devices.isEmpty)
+        XCTAssertEqual(world.farewells.all, [])
+    }
+
+    /// The calls to the first app never end.
+    private final class Hangs: PushTransport, @unchecked Sendable {
+        let other: FakeServer
+        init(_ other: FakeServer) { self.other = other }
+        func send(_ request: URLRequest) async throws -> HTTPAnswer {
+            if !request.url!.path.contains("/apps/other/") { try await Task.sleep(nanoseconds: 60_000_000_000) }
+            return try await other.send(request)
+        }
+    }
+
+    func testNothingWaitsForTheServerOfTheAppBefore() async throws {
+        let world = World()
+        await settled(world)
+        let second = FakeServer(app: "other")
+        world.transport = Hangs(second)
+        let core = world.process()
+        core.configure(PushConfiguration(appId: "other", appKey: world.appKey, baseURL: world.baseURL))
+        let started = Date()
+        await core.refresh()
+        let server = await core.registeredServer()
+        XCTAssertNotNil(server)
+        core.setGroup("offers", joined: true)
+        let synced = await core.synced(timeout: 5)
+        XCTAssertTrue(synced)
+        try await core.erase()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        XCTAssertEqual(world.farewells.all.count, 1)
+    }
+
+    func testAnAppBeforeIsToldEachTimeLaterAndNotForEver() async {
+        let world = World()
+        let both = Both(world.server)
+        world.transport = both
+        let core = await settled(world)
+        world.server.offline = true
+        let told = { world.server.lines.filter { $0 == "DELETE /device" }.count }
+        // Offline the fake server hears nothing: it is counted by the tries.
+        let tries = { world.farewells.all.first?.tries }
+        await moved(world, core)
+        XCTAssertEqual(tries(), 1)
+        await moved(world, world.process())
+        XCTAssertEqual(tries(), 1, "its time has not come")
+        for expected in 2...12 {
+            world.clock.advance(9 * 3_600 + 1)
+            await moved(world, world.process())
+            XCTAssertEqual(tries(), expected)
+        }
+        // A clock set back does not make it wait.
+        world.clock.setTime(by: -40 * 86_400)
+        await moved(world, world.process())
+        XCTAssertEqual(tries(), 13)
+        world.clock.advance(29 * 86_400)
+        await moved(world, world.process())
+        XCTAssertEqual(tries(), 14)
+        world.clock.advance(86_401)
+        await moved(world, world.process())
+        XCTAssertEqual(world.farewells.all, [])
+        XCTAssertEqual(told(), 0)
+        XCTAssertEqual(both.second.devices.count, 1)
+    }
+
+    func testAnInstallationOfTheVersionBeforeIsRead() throws {
+        let old = Data(#"{"deviceId":"d","secret":"s","appId":"a","appKey":"k","baseURL":"https://push.example.test"}"#.utf8)
+        let read = try JSONDecoder().decode(Installation.self, from: old)
+        XCTAssertEqual(read.deviceId, "d")
+    }
 }
 
 final class EraseTests: XCTestCase {
+    func testErasingForgetsThePictureThatWasTapped() async throws {
+        let (world, choices) = (World(), FakeChoices())
+        world.choices = choices
+        let core = await world.launch()
+        choices.save(PictureChoice(message: "m1", index: 0, at: 1))
+        try await core.erase()
+        XCTAssertNil(choices.kept)
+    }
+
     func testErasingDeletesOnTheServerAndHere() async throws {
         let world = World()
         world.system.current = .granted

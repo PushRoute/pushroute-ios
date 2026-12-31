@@ -26,6 +26,8 @@ final class FakeServer: PushTransport, @unchecked Sendable {
         var user: String?
         /// What starts Live Activities on it, by type.
         var starts: [String: String] = [:]
+        /// What it has of the app that can be drawn again, as it said it.
+        var widgets: [String: Any]?
         /// The Live Activities it shows, with their tokens.
         var follows: [String: String] = [:]
     }
@@ -43,7 +45,9 @@ final class FakeServer: PushTransport, @unchecked Sendable {
     private var _raw: [(String, HTTPAnswer)] = []
     private var _retryAfter: String?
     private var _activities: [String: String] = [:]
-    let app = "demo", key = "pk_demo"
+    let app: String, key = "pk_demo"
+
+    init(app: String = "demo") { self.app = app }
 
     var calls: [Call] { lock.guarded { _calls } }
     var lines: [String] { calls.map(\.line) }
@@ -167,6 +171,11 @@ final class FakeServer: PushTransport, @unchecked Sendable {
         case ("POST", "in-app", 3) where _inApp != nil:
             _events.append("\(rest[1]) \(call.json["event"] as? String ?? "") \(call.json["button"] as? String ?? "-") \(call.json["ticket"] as? String ?? "")")
             return (Data(), 204)
+        case ("PUT", "device", 2) where rest[1] == "widgets":
+            guard call.json["widgets"] is Bool, Set(call.json.keys).isSubset(of: ["widgets", "token", "controls"]) else {
+                return refuse(400, "not the JSON this call takes", "invalid")
+            }
+            device.widgets = call.json
         case ("PUT", "device", 3) where rest[1] == "activity-types":
             guard let token = call.json["token"] as? String, call.json["channels"] is Bool else { return refuse(400, "token", "invalid") }
             device.starts[rest[2]] = token
@@ -231,13 +240,25 @@ final class FakeSystem: PushSystem, @unchecked Sendable {
         set { lock.guarded { _isOpen = newValue } }
     }
     func isOpen() async -> Bool { open }
-    func requestPermission(provisional: Bool) async -> Bool {
+    private var _askedCritical = 0
+    /// How many of the questions were also about critical alerts.
+    var askedCritical: Int { lock.guarded { _askedCritical } }
+    func requestPermission(provisional: Bool, critical: Bool) async -> Bool {
         lock.guarded {
             _asked += 1
+            if critical { _askedCritical += 1 }
             if _permission == .notAsked { _permission = provisional ? .provisional : answer ? .granted : .denied }
             return _permission.allowsNotifications
         }
     }
+    private var _redrawn = 0
+    /// How many times the widgets were drawn again.
+    var redrawn: Int { lock.guarded { _redrawn } }
+    func redrawWidgets() { lock.guarded { _redrawn += 1 } }
+    private var _forgotten = 0
+    /// How many times the system was asked to forget who wrote to the person.
+    var forgotten: Int { lock.guarded { _forgotten } }
+    func forgetConversations() { lock.guarded { _forgotten += 1 } }
     func registerForRemoteNotifications() { lock.guarded { _registered += 1 } }
     func unregisterForRemoteNotifications() { lock.guarded { _unregistered += 1 } }
     func open(_ url: URL) { lock.guarded { _opened.append(url) } }
@@ -317,6 +338,14 @@ final class FakeSecrets: PushSecretStore, @unchecked Sendable {
     func load() throws -> Installation? { try lock.guarded { _loads += 1; if _isLocked { throw Locked() }; return _item } }
     func save(_ installation: Installation) throws { try lock.guarded { _saves += 1; if _isLocked { throw Locked() }; _item = installation } }
     func delete() throws { try lock.guarded { if _isLocked { throw Locked() }; _item = nil } }
+}
+
+final class FakeFarewells: FarewellStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [Farewell] = []
+    var all: [Farewell] { lock.guarded { kept } }
+    func load() -> [Farewell] { all }
+    func save(_ waiting: [Farewell]) { lock.guarded { kept = waiting } }
 }
 
 final class FakeStorage: PushStorage, @unchecked Sendable {
@@ -431,6 +460,7 @@ final class World {
     let server = FakeServer()
     let system = FakeSystem()
     var secrets = FakeSecrets()
+    let farewells = FakeFarewells()
     var storage = FakeStorage()
     var inAppStorage = FakeStorage()
     let clock = Clock()
@@ -439,22 +469,29 @@ final class World {
     var baseURL = URL(string: "https://push.example.test")!
     var appKey = "pk_demo"
     var tokenRequest = PushTokenRequest.always
+    var choices: any PictureChoiceStore = FakeChoices()
     /// Off by default: a test that looks at the waits gives one.
     var retryDelay: @Sendable (Int) -> TimeInterval? = { _ in nil }
     /// Nil: the server itself.
     var transport: (any PushTransport)?
     var silentLimit: TimeInterval = 25
     var proofLimit: TimeInterval = 60
+    /// Where the app is told: at once, unless a test cares about the thread.
+    var deliver: @Sendable (@escaping @Sendable () -> Void) -> Void = { $0() }
+    /// In a folder of its own: erasing deletes it.
+    var pictures = InAppPictures(downloader: MediaDownloader(
+        directory: FileManager.default.temporaryDirectory.appendingPathComponent("push-inapp-tests-\(UUID().uuidString)", isDirectory: true)))
 
     /// A process of the app that has not called `initialize` yet.
     func process() -> PushCore {
-        let (secrets, clock, logs, retryDelay) = (secrets, clock, logs, retryDelay)
+        let (secrets, farewells, choices, clock, logs, retryDelay) = (secrets, farewells, choices, clock, logs, retryDelay)
         let transport: any PushTransport = transport ?? server
         let logger = PushLogger { logs.add($0, $1) }
         logger.level = .debug
         return PushCore(environment: .init(
-            storage: storage, inAppStorage: inAppStorage, secrets: { _ in secrets }, transport: transport, system: system, now: { clock.now }, uptime: { clock.uptime },
-            retryDelay: retryDelay, jitter: { 0.5 }, deliver: { $0() }, logger: logger, silentLimit: silentLimit, proofLimit: proofLimit))
+            storage: storage, inAppStorage: inAppStorage, secrets: { _ in secrets }, farewells: { _ in farewells }, choices: { _ in choices }, transport: transport, system: system, now: { clock.now }, uptime: { clock.uptime },
+            retryDelay: retryDelay, jitter: { 0.5 }, deliver: deliver, logger: logger, silentLimit: silentLimit,
+            proofLimit: proofLimit, inAppPictures: pictures))
     }
 
     @discardableResult
