@@ -12,7 +12,7 @@ Apple (`.p8`) loaded in the platform.
 library `Pushroute` in the app target.
 
 **2. Add the capabilities** to the app target (Signing & Capabilities): Push Notifications, and Keychain Sharing with one
-group of your choice, first in the list.
+group of this app only, first in the list.
 
 **3. Initialize at launch**, and ask for the permission when the person wants notifications:
 
@@ -56,7 +56,7 @@ and add the library `Pushroute` to the app target and to the notification servic
 a `Package.swift`:
 
 ```swift
-dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.6.0")],
+dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.7.0")],
 targets: [.target(name: "App", dependencies: [.product(name: "Pushroute", package: "pushroute-ios")])]
 ```
 
@@ -97,16 +97,16 @@ func application(_ application: UIApplication, didReceiveRemoteNotification user
     }
 }
 
-func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
-                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
     // False: the notification is not of this platform, and answering is yours.
     if !Push.Notifications.willPresent(notification, withCompletionHandler: completionHandler) {
         completionHandler([.banner, .list, .sound])
     }
 }
 
-func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
-                            withCompletionHandler completionHandler: @escaping () -> Void) {
+nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                        withCompletionHandler completionHandler: @escaping () -> Void) {
     if !Push.Notifications.didReceive(response, withCompletionHandler: completionHandler) {
         completionHandler()
     }
@@ -125,6 +125,9 @@ finds the device's credentials and the platform's address in the keychain item t
 both targets share a group; it needs no configuration of its own. Open the app once after installing, or the
 extension has nothing to read.
 
+**Each app needs a group of its own**, shared only with its extensions. Two apps of one team with the same group write over the device of
+each other, and each registers as a new one whenever the other was opened.
+
 If the shared group cannot be first in the entitlements, name it, with the team prefix, in both places:
 `Push.initialize(..., keychainAccessGroup: "ABCDE12345.com.example.shared")` and, in the extension,
 `override var keychainAccessGroup: String? { "ABCDE12345.com.example.shared" }`.
@@ -138,6 +141,7 @@ Without the extension a notification shows only its text.
 | Push Notifications | yes | no | Everything |
 | Keychain Sharing, the same group first | yes | yes | Confirming arrivals |
 | Background Modes > Remote notifications | for silent messages | no | Silent messages |
+| Communication Notifications | for a message of a chat | no | The name and the photo of who writes. The app's `Info.plist` also lists `INSendMessageIntent` in `NSUserActivityTypes` |
 | Associated Domains | for universal links | no | Links of your own site, from outside the app |
 | A URL type (Info > URL Types) | for links of your own scheme | no | `myapp://...` |
 
@@ -152,7 +156,10 @@ Push.initialize(appId: "my-app", appKey: "pk_...", baseURL: URL(string: "https:/
 let id = Push.deviceId          // for support; nil after eraseData()
 ```
 
-Call it at launch. Again with the same values it does nothing. The SDK registers the device at the first launch, again
+Call it at launch. Again with the same values it does nothing, and with another app id it goes on as a new device of
+that app: nothing of the first one is kept, and its device is erased from the platform once the new app has registered this phone: with a
+wrong app id, the device of the first stays where it is. If that server does not answer, the SDK asks it
+again, each time later, for 30 days, and nothing else waits for it. The SDK registers the device at the first launch, again
 when something about it changes (token, permission, language, time zone, app version), and otherwise once a day, the first
 time that somebody has the app in front of them: a day of normal use is one registration, however many times the app is opened and
 whatever the system launches it for. The first launch of all may take two or three, as the screen and the token arrive.
@@ -225,6 +232,7 @@ Waiting for a connection, for a firewall or for a server in trouble is not a ref
 ```swift
 let granted = await Push.Notifications.requestPermission()               // shows the system's question once
 await Push.Notifications.requestPermission(provisional: true)            // quiet delivery, no question
+await Push.Notifications.requestPermission(critical: true)               // also for critical alerts, with Apple's yes
 if !granted { await Push.Notifications.openSettings() }                  // after a no, only the settings change it
 switch Push.Notifications.permission { case .notAsked, .granted, .denied, .provisional: break }
 
@@ -237,6 +245,16 @@ Notifications arrive when the switch is on and the system allows them (`Push.sta
 iOS shows its question once. After a no, `requestPermission()` answers false without showing anything, and the
 settings are the only way left: `openSettings()` opens the app's notification settings (from iOS 16; before, the app's
 settings), and answers false when they could not be opened. Call it when the person asks for it, as from a button.
+
+**Critical alerts** sound with the phone in silence and in any Focus: for health, safety and emergencies. From 0.7.0 on,
+`requestPermission(critical: true)` asks for them. It takes two things more:
+
+1. The entitlement `com.apple.developer.usernotifications.critical-alerts`, which Apple gives on request for each app. Without it
+   the call asks for the usual permission.
+2. The setting "Critical alerts" of the app in the console, on. Without it a message with `iosInterruptionLevel: "critical"`
+   goes as `timeSensitive`.
+
+iOS asks the person about them apart, also when notifications are allowed already. Who says no gets the notification as any other.
 
 ### Login
 
@@ -312,12 +330,16 @@ and the platform uses the one of the app.
 Push.Notifications.onClick { event in
     event.messageId   // the id of the message
     event.buttonId    // nil when the notification itself was tapped
+    event.picture     // the one of a carousel that was tapped, or nil
     event.button      // the button: id, text, url, isReply, isDestructive...
     event.replyText   // what the person wrote, for a button that asks for a text
-    event.url         // the message's address, or the pressed button's own
+    event.url         // the message's address, or the one of the button or the picture
     event.data        // [String: String]
+    event.message     // all that it said: title, body, subtitle, sound, badge, collapseId, image...
 }
 ```
+
+The texts are those of the message, also one that it names in the app; a change that `willDeliver` of your service extension makes is not in them.
 
 The handler runs on the main thread. A tap that comes before there is a handler waits for the first
 one, as long as the process lives: the system may launch the app in the background for a reply and end it soon after. So set it at launch, in the same place as `Push.initialize`. The SDK reports the opening, with the id of the button, to the
@@ -473,6 +495,29 @@ _ = try Activity.request(attributes: OrderAttributes(orderId: "order-7"), conten
   SDK hears of it.
 - Ask `pushType(for:)` for every activity the app starts, so that the SDK does not take it for one of those.
 
+### Widgets and controls
+
+When what your widget shows changes in your backend, it can have it drawn again, with a message that has `refreshWidgets`, and the controls
+of Control Center with `iosRefreshControls`. The message brings no content: the widget gets it from where it always does. There is
+nothing to call. Your widget says that it takes pushes:
+
+```swift
+@available(iOS 26.0, *)
+struct BalancePush: WidgetPushHandler {
+    func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {}   // the SDK reads the token in the app
+}
+```
+
+- In the configuration of the widget, `.pushHandler(BalancePush.self)`, from iOS 26 on. In that of a control, from iOS 18 on, the same
+  with a type that is a `ControlPushHandler`.
+- The target of the widgets needs the Push Notifications capability.
+- `WidgetPushHandler` needs Xcode 26. The SDK builds with Xcode 16 too, and then every widget is drawn again as before iOS 26.
+- Before iOS 26 the SDK does it when the message wakes the app, which needs the Background Modes capability, "Remote notifications".
+  That message does not go to `onSilent`.
+- The SDK looks at which there are when the app is opened. One placed since then is told the next time.
+- The system decides when, and lets a widget be drawn some tens of times a day. While you try it, Settings, Developer has
+  "WidgetKit Developer Mode", with no limit.
+
 ### Outcomes
 
 Something your app cares about, counted by the platform and credited to the notification that led to it:
@@ -569,7 +614,12 @@ it would be erased with the rest. It also works before `initialize`, with what a
 with no credentials there, it forgets what was asked for and not sent. It throws `PushError.notInitialized` only when
 there is nothing at all.
 
-Afterwards the SDK sends nothing until the app asks for something again: a tag, a group, a login, `optIn()` or
+It answers for the app of the last `initialize`. If this phone was a device of another app before, and the server of that one has not
+heard that it is not, erasing does not wait for it: the SDK goes on asking it for up to 30 days since the change, whenever the app runs
+and `initialize` is called, and keeps until then what it needs for that. **A server that answers in none of those days keeps what it had**:
+erase that device from your backend.
+
+Afterwards the SDK sends nothing else until the app asks for something again: a tag, a group, a login, `optIn()` or
 `requestPermission()`. That registers a new device. Leaving a group, removing a tag, `logout()`, `optOut()`, outcomes
 and events do not. Do not make such calls at launch for a person who erased their data.
 
@@ -591,6 +641,20 @@ Push.setLogHandler { level, message in print("Pushroute \(level): \(message)") }
 When nothing answers the notification center, the SDK says so in the log as an error, once the app is on the screen:
 taps, buttons, replies and notifications in the foreground never reach it then.
 
+### The code of a test device
+
+A message can be tried on a few phones first. In a build for development, the app may ask for a code that adds its phone to them: a
+member of the team types it in the console within ten minutes, and it works once.
+
+```swift
+do {
+    let code = try await Push.testDeviceCode()
+    print(code.formatted)   // ABCDE-FGHJK, for a screen of your debug menu
+} catch {
+    print(error.localizedDescription)   // notADevelopmentBuild, notRegistered, tooManyRequests, offline or refused
+}
+```
+
 ### Objective-C, React Native and Flutter
 
 Every call has a form that a bridge or Objective-C can use: a completion handler, called on the main thread, next to
@@ -601,6 +665,7 @@ properties, and a value that is nil is left out.
 Push.Notifications.requestPermission { granted in print(granted) }
 Push.eraseData { error in print(error?.localizedDescription ?? "erased") }
 Push.synced(timeout: 30) { done in print(done) }
+Push.testDeviceCode { code, error in print(code?.dictionary ?? [:], error?.localizedDescription ?? "") }
 
 Push.User.addTags(dictionary: ["plan": "pro", "level": 3, "beta": true])   // a value of another kind is ignored
 Push.track("cart_updated", dictionary: ["items": 2, "gift": true])          // with a value of another kind, the event is
@@ -610,7 +675,8 @@ Push.onChangeRefused { refusal in sendToJavaScript(refusal.dictionary) }  // ref
 ```
 
 A `PushError` has the domain `Pushroute.PushError` and the codes 1 (not initialized), 2 (offline), 3 (refused, with
-`status` in `userInfo`) and 4 (keychain unavailable). In Objective-C the SDK is `PRPush`:
+`status` in `userInfo`) and 4 (keychain unavailable). A `PushTestDeviceError` has the domain `Pushroute.PushTestDeviceError` and the codes 1 (not a
+build for development), 2 (not registered), 3 (too many requests, with `retryAfter`), 4 (offline) and 5 (refused, with `status` and `code`). In Objective-C the SDK is `PRPush`:
 
 ```objc
 @import Pushroute;
@@ -624,6 +690,7 @@ A `PushError` has the domain `Pushroute.PushError` and the codes 1 (not initiali
 [PRPush openSettingsWithCompletion:^(BOOL opened) {}];
 [PRPush clearAllWithCompletion:nil];
 [PRPush setBadge:0 completion:nil];
+[PRPush testDeviceCodeWithCompletion:^(NSDictionary *code, NSError *error) { NSLog(@"%@", code[@"formatted"]); }];
 ```
 
 An app delegate of Objective-C cannot be a subclass of `PushAppDelegate`: it forwards to `PRPush` as in
@@ -771,11 +838,23 @@ The system suspends an app that is not on the screen, so what waits goes up when
 ## What a notification looks like
 
 The platform puts an object under the key `push`, next to `aps`. The SDK reads `id`, `receipt`, `url`,
-`data`, `image`, `video`, `audio`, `buttons` and `group`, ignores any key it does not know, and treats a value of the wrong
+`data`, `image`, `video`, `audio`, `buttons`, `group`, `carousel` and `conversation`, ignores any key it does not know, and treats a value of the wrong
 kind as missing. A notification without that object is not this platform's: the SDK leaves it alone.
 
 When a message has buttons, the extension sets the notification's category to one made for those buttons,
 which replaces the `category` of the message for that notification.
+
+### Texts that the app has
+
+A message may name a text of the app, in `Localizable.strings` or a string catalog, instead of saying it, so that each phone shows it in its
+language and the platform needs no translations: `titleKey`, `bodyKey` and `subtitleKey`, with `titleArgs`, `bodyArgs` and
+`subtitleArgs` for what goes into it.
+
+`"titleKey": "order_title", "titleArgs": ["7"]` with `"order_title" = "Your order %@ is on its way";` shows "Your order 7 is on
+its way". The system does it, so it works with any version of the SDK. The values are texts: use `%@`, or `%1$@` and `%2$@`.
+
+If the app does not have the text, the system shows the key. From 0.7.0 on, [the service extension](#the-service-extension) puts there the
+one in `content`, so an app of last year shows a sentence and not `order_title`.
 
 ### Pictures, videos and sounds
 
@@ -801,11 +880,61 @@ other fails, is too large or is not there after 25 seconds.
 To change the notification last of all, override `willDeliver(_:message:)` in the extension. It must be quick: it is
 also called when the system's time has run out.
 
+### A carousel of pictures
+
+From 0.7.0 on, a message with `carousel` shows 2 to 5 pictures that the person swipes through once they hold the notification
+down. Each has its title and its link: a tap opens the one they see, and `event.picture` says which it was. iOS draws it with
+an extension of its own, next to the service extension:
+
+1. In Xcode, File > New > Target > Notification Content Extension. Delete its storyboard, add the library `Pushroute` to it, and
+   give it the Keychain Sharing capability with the same group as the app, first in the list.
+2. Its code:
+
+```swift
+final class NotificationViewController: PushNotificationContentExtension {}
+```
+
+3. In its `Info.plist`, inside `NSExtension`, take `NSExtensionMainStoryboard` out and leave this:
+
+```xml
+<key>NSExtensionPointIdentifier</key>
+<string>com.apple.usernotifications.content-extension</string>
+<key>NSExtensionPrincipalClass</key>
+<string>$(PRODUCT_MODULE_NAME).NotificationViewController</string>
+<key>NSExtensionAttributes</key>
+<dict>
+    <key>UNNotificationExtensionCategory</key>
+    <string>push.carousel</string>
+    <key>UNNotificationExtensionInitialContentSizeRatio</key>
+    <real>0.75</real>
+    <key>UNNotificationExtensionUserInteractionEnabled</key>
+    <true/>
+</dict>
+```
+
+- Without that extension, or with an earlier SDK, the message shows its `image`, which it always has.
+- The service extension gives the notification the category `push.carousel`, in the place of the one of the message. Its
+  buttons show too.
+- The pictures are fetched when the notification is opened, one after the other, with the limits of the table above.
+- If the keychain group is not the first one, override `keychainAccessGroup`, as in the service extension. Without a shared
+  group a tap opens the address of the message, and `event.picture` is nil.
+
+### Messages of a chat
+
+From 0.7.0 on, a message with `conversation` shows the name and the photo of who writes in the place of the title and the icon, and a
+Focus may let that person through. The service extension does it. The app needs the capability Communication Notifications, and
+`INSendMessageIntent` in the list `NSUserActivityTypes` of its `Info.plist`; without them the notification shows its title and body.
+
+- The notifications of a conversation go together, unless the message has a `group`.
+- The photo is fetched as the pictures are. Without it the system draws the initials.
+- iOS learns who writes to the person, to suggest them. `Push.logout()` and `Push.eraseData()` make it forget.
+- `willDeliver(_:message:)` runs before the name and the photo are put.
+
 ## What the SDK adds to an app
 
 | | Today | Limit, checked on each change |
 |---|---|---|
-| Code and data, for iPhones, in Release | 1.29 MB | 1.56 MB |
+| Code and data, for iPhones, in Release | 1.42 MB | 1.56 MB |
 
 As `xcrun size` counts it, before the app's own linking strips what it does not use; plus the privacy manifest. The SDK
 depends on nothing else. `scripts/sizes.sh` checks it; a change over the limit says so in its pull request and moves it
@@ -827,7 +956,7 @@ and no contacts.
 |---|---|
 | A random device id made by the SDK, and a random secret that proves later calls come from the same installation (the platform keeps only its hash) | Every call, and never to another address: a redirection is not followed |
 | The app's public key | Every call |
-| The name and the version of the SDK, as `pushroute-ios/0.6.0` | Every call |
+| The name and the version of the SDK, as `pushroute-ios/0.7.0` | Every call |
 | That it is iOS, the push token Apple gives the app, and whether the build is a development one | Registration |
 | The language (the system's first preferred language, or the one the app set) | Registration |
 | The time zone the phone is set to, as `America/Sao_Paulo`. It is a setting and not a place: the location is never read | Registration, and again when it changes |
@@ -839,10 +968,11 @@ and no contacts.
 | That a notification was opened, and the id of the button pressed | On the tap. Not when it is swiped away, nor when the app is opened from its icon |
 | An outcome: its name, its value and its id, as the app gives them (or a random id), and the id of the message it is credited to | When the app calls `trackOutcome` |
 | An event: its name and its properties, as the app gives them, and a random id | When the app calls `track` |
-| How many seconds ago an opening, an outcome or an event happened, measured by the phone since then, not its date and time | When one waited for a connection |
+| How many seconds ago an opening, an outcome, an event or what happened with a message inside the app was, measured by the phone since then, not its date and time | When one waited for a connection |
 | That a message inside the app was shown or closed, and the id of the button pressed | Once for each |
 | That this device asks for a code for a test device, and nothing more | When the app calls `Push.testDeviceCode()`, only in a build for development |
 | The token that starts Live Activities of each type, with whether the system can follow channels (iOS 18 or later); the token of each activity, its id, and that it is over | When the system gives them, only for the types the app follows |
+| That there is a widget of the app on the phone, and the tokens by which the system draws the widgets and the controls again. Not which ones, nor what they show | When it changes, and once a week. Nothing in an app with no widget placed |
 | **Never**: the text of a reply, the address of a link, the contents of `data`, the names given to `Push.InApp.trigger` | |
 
 To whoever hosts the picture, the video or the sound of a message (the platform, or the address the message names): a
@@ -857,16 +987,20 @@ when nothing changes), and the device's IP address as with any request.
 - In the keychain, on this device only: the device id, the secret, the app id, the public key and the
   platform's address. It is not part of a backup that moves to another phone, so two phones never share an
   installation. It survives deleting the app; a reinstalled app is the same device for the platform.
+- In the keychain too, only while the server of another app that this one was before has still to erase the device: its address, public key,
+  id and secret. After 30 days without an answer it goes, the next time that the app runs.
 - In the app's preferences: the tags, groups and user id as last confirmed, the changes still to send, the
   switch, the language, the last registration including the push token and the time zone, the id and the time of the last message
   opened, when the groups and tags taken away lately were, and until when the server asked to wait. Never the secret, never a proof.
-  Apart from them, the tokens of the Live Activities it told the platform.
+  Apart from them, the tokens of the Live Activities and of the widgets it told the platform.
 
 - Also in the preferences, the messages inside the app that are for this device, and how many times and when each was shown. Their
   pictures are in the caches, for 30 days.
+- In the keychain, from a tap on a carousel until the app reads it: the id of the message and the number of the picture.
+- The system keeps who wrote each message with a `conversation` (id, name and photo) and its text, until the person logs out, another one logs in or `Push.eraseData()`.
 - In the extension's temporary folder: the files it attached, deleted when a later notification arrives.
 
-A reply that no handler has had yet is in memory only. `Push.eraseData()` deletes all but those files, on the platform and
+A reply that no handler has had yet is in memory only. `Push.eraseData()` deletes all but those files and what an app before still has to be told, on the platform and
 on the device.
 
 ### The form of the store
@@ -900,16 +1034,41 @@ The same calls do the same on both, but for this:
 |---|---|---|
 | Names | `onClick`, `onForeground`, `onChangeRefused`, `addObserver` | `addClickListener`, `addForegroundListener`, `addRefusalListener`, `addStateListener` |
 | A tap opens the link by itself | Only with `opensLinks: true` | Unless `opensLinks = false` |
+| `initialize` again with other options | Taken at once | `opensLinks` at once; `tokenOnlyWhenAllowed` in the next start |
 | `eraseData()` | Waits for the server, and throws when it cannot be reached | Returns at once, and the server is told when there is a connection |
 | `deviceId` after it | `nil` | The id the next device will have |
 | A refused login | Shows as the user, with `.needsProof` | Shows as nobody, with `REFUSED` |
 | A reply before there is a handler | Waits as long as the process lives | Waits for a week, encrypted, also if the process ends |
-| Silent messages | To `onSilent` | To `addSilentListener` |
-| Live Activities | `Push.LiveActivities` | There are none: a silent message that updates an ongoing notification of the app |
+| Silent messages | To `onSilent`, without `collapseId` | To `addSilentListener` |
+| Live activities | `Push.LiveActivities`, or `Push.Activities`; a widget of the app draws them | `Push.Activities`, from 0.7.0 on; the SDK draws them, or the app with `setDrawer` |
+| Widgets drawn again | The app adds `.pushHandler` to them; before iOS 26 the message wakes the app | The message wakes the app: nothing to add |
+| A carousel | An extension of the app shows it, from the SDK | The SDK shows it: nothing to add |
 | `setBadge` | Sets the number on the icon | Does nothing and answers false: the launcher counts the notifications on the screen |
 | What is read back right after `initialize` | What the last launch left | Nothing for a moment, while the files are read |
 
+And a message says some things that only one of them can do. What does nothing is ignored: the rest of the message shows.
+
+| In the message | iOS | Android |
+|---|---|---|
+| `largeIcon`, `color`, `androidChannel` | Nothing | The picture beside the texts, the accent and the channel |
+| `audio` | A sound to play inside the notification | Nothing |
+| `category`, `iosInterruptionLevel`, `iosRelevanceScore` | The buttons of the app's own, how much it interrupts and its place in the summary | Nothing |
+| `subtitle` | A line below the title | Beside the name of the app |
+| `video` | Plays inside the notification | Shows the `image`; a tap opens the video, if the message has no `url` |
+| `"destructive": true` in a button | Red | As the rest |
+| `badge` | The number on the icon; 0 takes it away | The number that the notification adds, in launchers that show one; 0 does nothing |
+| `sound` | A file of the app | From Android 8 on, the sound is the one of the channel |
+
 ## From an earlier version
+
+### 0.7.0
+
+The calls of 0.6.0 are the same. New: [a carousel of pictures](#a-carousel-of-pictures), [who writes](#messages-of-a-chat) in a message of a chat, `requestPermission(critical:)`, for
+[critical alerts](#the-permission-and-the-persons-switch), and the service extension shows the text of the message when the app does not
+have the one that it names. The backend may also have [the widgets](#widgets-and-controls) drawn again. See [Texts that the app has](#texts-that-the-app-has). `PushMessage` says the texts of the message, its sound, its
+number and what it replaces, and Objective-C can ask for [the code of a test device](#the-code-of-a-test-device). What 0.6.0 kept
+on the phone is still good, and so are the events that wait. `Push.initialize` with another app id now erases the device of the first app
+from the platform, once the new one has registered the phone.
 
 ### 0.6.0
 

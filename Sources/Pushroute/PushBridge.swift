@@ -60,27 +60,37 @@ extension PushButton {
 }
 
 extension PushMessage {
-    /// Keys: `id`, `receipt`, `url`, `data`, `image`, `video`, `audio`, `buttons`, `group`, `channel`.
+    /// Keys: `id`, `title`, `body`, `subtitle`, `sound`, `badge`, `collapseId`, `receipt`, `url`, `data`, `image`, `video`,
+    /// `audio`, `buttons`, `group`, `channel`, `carousel`, `conversation`.
     public var dictionary: [String: Any] {
         var fields: [String: Any] = ["id": id, "receipt": receipt, "data": data, "buttons": buttons.map(\.dictionary)]
+        fields["title"] = title
+        fields["body"] = body
+        fields["subtitle"] = subtitle
+        fields["sound"] = sound
+        fields["badge"] = badge
+        fields["collapseId"] = collapseId
         fields["url"] = url?.absoluteString
         fields["image"] = image?.absoluteString
         fields["video"] = video?.absoluteString
         fields["audio"] = audio?.absoluteString
         fields["group"] = group
         fields["channel"] = channel
+        if !carousel.isEmpty { fields["carousel"] = carousel.map(\.dictionary) }
+        fields["conversation"] = conversation?.dictionary
         return fields
     }
 }
 
 extension PushClickEvent {
-    /// Keys: `messageId`, `buttonId`, `replyText`, `url`, `data`, `message`, `button`.
+    /// Keys: `messageId`, `buttonId`, `replyText`, `url`, `data`, `message`, `button`, `picture`.
     public var dictionary: [String: Any] {
         var fields: [String: Any] = ["messageId": messageId, "data": data, "message": message.dictionary]
         fields["buttonId"] = buttonId
         fields["replyText"] = replyText
         fields["url"] = url?.absoluteString
         fields["button"] = button?.dictionary
+        fields["picture"] = picture?.dictionary
         return fields
     }
 }
@@ -177,7 +187,24 @@ extension PushCore {
     }
 }
 
+extension PushTestDeviceCode {
+    /// Keys: `code`, `formatted`, `expiresAt` (seconds since 1970).
+    public var dictionary: [String: Any] { ["code": code, "formatted": formatted, "expiresAt": expiresAt.timeIntervalSince1970] }
+}
+
 extension Push {
+    /// `testDeviceCode()` with a completion handler, called on the main thread with the code or with a `PushTestDeviceError`.
+    public static func testDeviceCode(completion: @escaping @Sendable (PushTestDeviceCode?, Error?) -> Void) {
+        Task {
+            do {
+                let code = try await testDeviceCode()
+                DispatchQueue.main.async { completion(code, nil) }
+            } catch {
+                DispatchQueue.main.async { completion(nil, error) }
+            }
+        }
+    }
+
     /// `track(_:properties:)` with the properties as a bridge gives them: texts, numbers, booleans or dates. One that is
     /// `NSNull` is left out; with one of another kind the event is ignored, with a warning in the log.
     public static func track(_ name: String, dictionary: [String: Any]) { core.track(name, dictionary: dictionary) }
@@ -222,6 +249,14 @@ extension Push.Notifications {
     public static func requestPermission(provisional: Bool = false, completion: @escaping @Sendable (Bool) -> Void) {
         Task {
             let granted = await requestPermission(provisional: provisional)
+            DispatchQueue.main.async { completion(granted) }
+        }
+    }
+
+    /// `requestPermission(critical:provisional:)` with a completion handler, called on the main thread.
+    public static func requestPermission(critical: Bool, provisional: Bool = false, completion: @escaping @Sendable (Bool) -> Void) {
+        Task {
+            let granted = await requestPermission(critical: critical, provisional: provisional)
             DispatchQueue.main.async { completion(granted) }
         }
     }

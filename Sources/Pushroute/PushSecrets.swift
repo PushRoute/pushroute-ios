@@ -49,27 +49,30 @@ struct KeychainSecretStore: PushSecretStore {
     struct Failure: Error, Equatable { let status: OSStatus }
 
     let accessGroup: String?
+    var account = "installation"
 
     private var item: [CFString: Any] {
         var item: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword, kSecAttrService: "pushroute.sdk", kSecAttrAccount: "installation",
+            kSecClass: kSecClassGenericPassword, kSecAttrService: "pushroute.sdk", kSecAttrAccount: account,
         ]
         if let accessGroup { item[kSecAttrAccessGroup] = accessGroup }
         return item
     }
 
-    func load() throws -> Installation? {
+    // An item nobody can read is as good as none.
+    func load() throws -> Installation? { try read().flatMap { try? JSONDecoder().decode(Installation.self, from: $0) } }
+    func save(_ installation: Installation) throws { try write(JSONEncoder().encode(installation)) }
+
+    func read() throws -> Data? {
         var found: CFTypeRef?
         let query = item.merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 }
         let status = SecItemCopyMatching(query as CFDictionary, &found)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else { throw Failure(status: status) }
-        // An item nobody can read is as good as none.
-        return (found as? Data).flatMap { try? JSONDecoder().decode(Installation.self, from: $0) }
+        return found as? Data
     }
 
-    func save(_ installation: Installation) throws {
-        let data = try JSONEncoder().encode(installation)
+    func write(_ data: Data) throws {
         var status = SecItemUpdate(item as CFDictionary, [kSecValueData: data] as CFDictionary)
         if status == errSecItemNotFound {
             // After the first unlock: the extension runs with the phone locked.

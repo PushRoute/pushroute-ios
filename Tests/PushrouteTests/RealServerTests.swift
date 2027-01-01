@@ -624,7 +624,7 @@ final class RealServerTests: XCTestCase {
 }
 
 /// One phone with the SDK's real HTTP: only the keychain, the notes and the system are in memory.
-private final class Phone {
+final class Phone {
     let backend: Backend
     let system = FakeSystem()
     var secrets = FakeSecrets()
@@ -665,7 +665,7 @@ private final class Phone {
 }
 
 /// What the app's own backend does: it holds the server key and the login key.
-private final class Backend: @unchecked Sendable {
+final class Backend: @unchecked Sendable {
     struct Failure: Error { let call: String, status: Int, body: String }
 
     let url: URL

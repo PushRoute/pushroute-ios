@@ -4,12 +4,26 @@ import UserNotifications
 /// The entry point of the SDK. Every call is safe from any thread and before
 /// `initialize`: a change made early is kept and sent once the SDK is set up.
 public enum Push {
-    static let core = PushCore(environment: .live)
+    private static let live = PushCore(environment: .live)
+    #if DEBUG
+    /// The tests of the SDK put another core here, before any call.
+    final class Stand: @unchecked Sendable { var core: PushCore? }
+    static let stand = Stand()
+    static var core: PushCore { stand.core ?? live }
+    #else
+    static var core: PushCore { live }
+    #endif
     static let desk = ActivityDesk(core: core, storage: DefaultsStorage(defaults: .standard, key: "pushroute.sdk.activities"))
+    static let widgets = WidgetDesk(
+        core: core, storage: DefaultsStorage(defaults: .standard, key: "pushroute.sdk.widgets"), look: { await SystemWidgets.placed() })
     private static let wiring = Once()
 
     /// Sets the SDK up. Call it when the app launches; calling it again with the
     /// same values does nothing. It never shows the permission question.
+    ///
+    /// With other values, as from a menu that changes the environment, the SDK goes on with those at once. Another `appId`
+    /// starts from nothing: a new device with no tags, no groups and nobody logged in, while the device of the app
+    /// before is erased from its server, with no connection as soon as there is one.
     /// - Parameters:
     ///   - appKey: the app's public key. It is not a secret.
     ///   - baseURL: the root of the platform's API for the SDK, as in `https://api.pushroute.dev`.
@@ -29,17 +43,22 @@ public enum Push {
         // Another configuration, as a menu that changes the environment, is not another set of observers.
         if wiring.isFirst() {
             core.onPersonChange { Task { await desk.checkUser() } }
-            core.onRegistrationLost { Task { await desk.registrationLost() } }
+            core.onRegistrationLost {
+                Task { await desk.registrationLost() }
+                Task { await widgets.registrationLost() }
+            }
             core.environment.system.onWake {
                 Task {
                     await core.refresh()
                     await desk.sync()
+                    await widgets.sync()
                 }
             }
         }
         Task {
             await core.refresh()
             await desk.sync()
+            await widgets.sync()
         }
         Task { @MainActor in core.startInApp() }
     }
@@ -87,6 +106,8 @@ public enum Push {
     public static func eraseData() async throws {
         try await core.erase()
         await desk.forget()
+        await widgets.forget()
+        PushCallsDoor.live.save(nil)
     }
 
     /// The id of this installation, for support. Nil after `eraseData`.
@@ -201,6 +222,16 @@ public enum Push {
             await core.requestPermission(provisional: provisional)
         }
 
+        /// The same question, and with `critical` also the one of critical alerts, which sound with the phone in silence and
+        /// in any Focus. Only for an app with the entitlement `com.apple.developer.usernotifications.critical-alerts`, which
+        /// Apple gives on request: without it, this asks what `requestPermission()` does. The system asks for critical alerts
+        /// apart, also when notifications were allowed before.
+        /// - Returns: whether notifications are allowed, whatever was said to the critical ones.
+        @discardableResult
+        public static func requestPermission(critical: Bool, provisional: Bool = false) async -> Bool {
+            await core.requestPermission(provisional: provisional, critical: critical)
+        }
+
         /// Opens the app's notification settings in the system's Settings: after a no, the only place where the person
         /// can turn notifications on. Call it when they ask for it, as from a button.
         /// - Returns: false when the settings could not be opened, as from an app extension.
@@ -276,7 +307,7 @@ public enum Push {
         public static func willPresent(
             _ notification: UNNotification, withCompletionHandler completionHandler: (UNNotificationPresentationOptions) -> Void
         ) -> Bool {
-            guard let shows = core.willPresent(userInfo: notification.request.content.userInfo) else { return false }
+            guard let shows = core.willPresent(userInfo: notification.request.content.userInfo, identifier: notification.request.identifier) else { return false }
             completionHandler(shows ? [.banner, .list, .sound, .badge] : [])
             return true
         }
@@ -287,7 +318,8 @@ public enum Push {
         @discardableResult
         public static func didReceive(_ response: UNNotificationResponse, withCompletionHandler completionHandler: () -> Void) -> Bool {
             guard core.responded(
-                userInfo: response.notification.request.content.userInfo, action: response.actionIdentifier,
+                userInfo: response.notification.request.content.userInfo, identifier: response.notification.request.identifier,
+                action: response.actionIdentifier,
                 text: (response as? UNTextInputNotificationResponse)?.userText) else { return false }
             completionHandler()
             return true

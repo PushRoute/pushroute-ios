@@ -189,6 +189,46 @@ final class OutcomeTests: XCTestCase {
         XCTAssertEqual(outcomes(world).compactMap { $0["id"] as? String }, ["o1"], "the id as always: a repeat counts once")
     }
 
+    func testWhatHappenedWithAMessageInsideTheAppSaysItToo() async throws {
+        let world = World()
+        let core = await world.launch()
+        func said() -> [String] {
+            world.server.calls.filter { $0.line == "POST /in-app/c1/events" }.map { "\($0.json["event"] ?? "") \($0.headers["X-Ago"] ?? "-")" }
+        }
+        func happens(_ event: InAppReport.Event) { core.report(.inApp(InAppReport(campaign: "c1", ticket: "t", event: event))) }
+        happens(.shown)
+        await core.waitUntilIdle()
+        XCTAssertEqual(said(), ["shown -"])
+
+        world.server.offline = true
+        happens(.shown)
+        await core.waitUntilIdle()
+        world.clock.advance(600)
+        happens(.pressed)
+        await core.waitUntilIdle()
+        world.clock.advance(60.9)
+        happens(.closed)
+        await core.waitUntilIdle()
+        world.clock.advance(0.5)
+        world.server.offline = false
+        world.server.clearCalls()
+        await sync(core)
+        XCTAssertEqual(said(), ["shown 661", "pressed 61", "closed -"])
+
+        // Over ninety days, and one kept by a version that did not note when.
+        world.server.offline = true
+        happens(.shown)
+        await core.waitUntilIdle()
+        world.clock.advance(7_776_001)
+        world.server.offline = false
+        world.server.clearCalls()
+        await sync(core)
+        XCTAssertEqual(said(), ["shown -"])
+        let old = try JSONDecoder().decode(QueuedChange.self, from: JSONEncoder().encode(
+            QueuedChange(id: 1, change: .inApp(InAppReport(campaign: "c1", ticket: "t", event: .shown)))))
+        XCTAssertNil(core.ago(old))
+    }
+
     func testTheTimeOfThePhoneIsNotTrusted() async {
         let world = World()
         let core = await world.launch()

@@ -92,7 +92,8 @@ def write(version):
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     # The section of a patch is not on main: what is under "Unreleased" there may have been in the patches before this one.
     news = re.split(r"^## ", parts[1], maxsplit=1, flags=re.M)[0].strip()
-    since = f"\nEverything since {before}.\n" if number(version)[:2] == number(before)[:2] else ""
+    # The files may say the next version already, before its section has a date: that is nothing to count from.
+    since = f"\nEverything since {before}.\n" if version != before and number(version)[:2] == number(before)[:2] else ""
     since = since if news else f"\nNo change to the calls was noted since {before}.\n"
     save("CHANGELOG.md", f"{parts[0]}## Unreleased\n\n## {version} - {today}\n{since}{parts[1]}")
 

@@ -118,6 +118,14 @@ public final class PushObjC: NSObject {
         Push.eraseData { completion.value($0) }
     }
 
+    /// `Push.testDeviceCode()`, as a dictionary with `code`, `formatted` (for a person) and `expiresAt` (seconds since
+    /// 1970). Without a code the error is one of the domain `Pushroute.PushTestDeviceError`.
+    @objc(testDeviceCodeWithCompletion:)
+    public static func testDeviceCode(completion: @escaping ([String: Any]?, Error?) -> Void) {
+        let completion = Unchecked(completion)
+        Push.testDeviceCode { completion.value($0?.dictionary, $1) }
+    }
+
     /// `Push.trackOutcome`. `value` and `outcomeId` may be nil.
     @objc(trackOutcome:value:outcomeId:)
     public static func trackOutcome(_ name: String, value: NSNumber?, outcomeId: String?) {
@@ -158,6 +166,13 @@ public final class PushObjC: NSObject {
     public static func requestPermission(provisional: Bool, completion: @escaping (Bool) -> Void) {
         let completion = Unchecked(completion)
         Push.Notifications.requestPermission(provisional: provisional) { completion.value($0) }
+    }
+
+    /// `Push.Notifications.requestPermission(critical:provisional:)`.
+    @objc(requestPermissionCritical:provisional:completion:)
+    public static func requestPermission(critical: Bool, provisional: Bool, completion: @escaping (Bool) -> Void) {
+        let completion = Unchecked(completion)
+        Push.Notifications.requestPermission(critical: critical, provisional: provisional) { completion.value($0) }
     }
 
     /// `Push.Notifications.openSettings()`.

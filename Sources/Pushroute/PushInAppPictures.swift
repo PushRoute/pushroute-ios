@@ -17,6 +17,17 @@ struct InAppPictures: Sendable {
         return InAppPictures(downloader: MediaDownloader(directory: caches.appendingPathComponent("pushroute-inapp", isDirectory: true)))
     }()
 
+    /// Ready to be drawn. A file that is no picture is not kept: the message would go without one until it expired.
+    func picture(_ address: URL) async -> InAppPicture? {
+        guard let file = await fetch(address) else { return nil }
+        let picture = InAppPicture(file)
+        if picture == nil { try? FileManager.default.removeItem(at: file) }
+        return picture
+    }
+
+    /// Those kept say what the person was shown.
+    func forget() { try? FileManager.default.removeItem(at: downloader.directory) }
+
     func fetch(_ address: URL) async -> URL? {
         let folder = downloader.directory
         let name = SHA256.hash(data: Data(address.absoluteString.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
@@ -72,12 +83,18 @@ struct InAppPicture: @unchecked Sendable {
     // Never changed after it is made.
     let image: CGImage
 
-    init?(_ file: URL) {
+    /// Some formats are unpacked whole however small they are drawn. The same as on Android.
+    static let mostPixels = 40_000_000
+
+    init?(_ file: URL, side: Int = 1_600) {
         let options = [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: 1_600,
+            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: side,
         ] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = about[kCGImagePropertyPixelWidth] as? Int, let height = about[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0, width <= Self.mostPixels / height,
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
         self.image = image
     }

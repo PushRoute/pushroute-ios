@@ -95,6 +95,61 @@ final class BridgeTests: XCTestCase {
         XCTAssertEqual(foreground.dictionary["data"] as? [String: String], ["k": "v"])
     }
 
+    func testAMessageSaysItsTextsItsSoundItsNumberAndWhatItReplaces() throws {
+        let userInfo: [AnyHashable: Any] = [
+            "aps": ["alert": ["title": "Hi", "body": "there", "subtitle": "you"], "sound": "chime", "badge": 3] as [String: Any],
+            "push": ["id": "m1"],
+        ]
+        let message = try XCTUnwrap(PushMessage(userInfo: userInfo, identifier: "offers"))
+        assertJSON(message.dictionary)
+        for (key, value) in ["title": "Hi", "body": "there", "subtitle": "you", "sound": "chime", "collapseId": "offers"] {
+            XCTAssertEqual(message.dictionary[key] as? String, value, key)
+        }
+        XCTAssertEqual(message.dictionary["badge"] as? Int, 3)
+        XCTAssertNil(PushMessage(userInfo: userInfo)?.collapseId, "only the system knows it")
+
+        func read(_ aps: [String: Any], _ push: [String: Any] = [:]) throws -> PushMessage {
+            try XCTUnwrap(PushMessage(userInfo: ["aps": aps, "push": push.merging(["id": "m1"]) { $1 }]))
+        }
+        let critical = try read(["alert": ["title": "A"], "sound": ["critical": 1, "name": "alarm", "volume": 0.5] as [String: Any]])
+        XCTAssertEqual(critical.sound, "alarm")
+        XCTAssertEqual(try read(["alert": "just text"]).body, "just text")
+        XCTAssertEqual(try read(["alert": ["title": "A"], "badge": 0]).sound, "none", "it shows and makes no sound")
+        XCTAssertEqual(try read(["alert": ["title": "A"], "badge": 0]).badge, 0)
+        // One that the app does not have: the text of the message.
+        let keyed = try read(["alert": ["title-loc-key": "no_such_text", "body": "b"]], ["texts": ["title": "Order"]])
+        XCTAssertEqual([keyed.title, keyed.body], ["Order", "b"])
+        for silent in [try read(["content-available": 1]), try read(["alert": 7, "sound": 7, "badge": "x"])] {
+            XCTAssertEqual([silent.title, silent.body, silent.subtitle], [nil, nil, nil])
+            XCTAssertNil(silent.badge)
+            XCTAssertNil(silent.dictionary["title"])
+        }
+    }
+
+    func testTheEventsSayWhatALaterMessageReplaces() async {
+        let world = World()
+        let core = await world.launch()
+        let userInfo: [AnyHashable: Any] = ["aps": ["alert": ["title": "Hi"]], "push": ["id": "m1"]]
+        let seen = Box<String>()
+        core.onClick { seen.add("tap \($0.message.title ?? "-") \($0.message.collapseId ?? "-")") }
+        let watch = core.onForeground { seen.add("front \($0.message.title ?? "-") \($0.message.collapseId ?? "-")") }
+        defer { watch.cancel() }
+        _ = core.willPresent(userInfo: userInfo, identifier: "offers")
+        _ = core.responded(userInfo: userInfo, identifier: "offers", action: "com.apple.UNNotificationDefaultActionIdentifier", text: nil)
+        await core.waitUntilIdle()
+        XCTAssertEqual(seen.all, ["front Hi offers", "tap Hi offers"])
+    }
+
+    func testATextOfTheAppTakesTheValuesOfTheMessage() {
+        let userInfo: [AnyHashable: Any] = ["aps": ["alert": ["loc-key": "order", "loc-args": ["42", "Ana"]]], "push": ["id": "m1"]]
+        for (text, shown) in [
+            ("Order %@ of %@", "Order 42 of Ana"), ("%2$@: order %1$@", "Ana: order 42"), ("100%% of %@", "100% of 42"),
+            ("%@ %@ %@.", "42 Ana ."), ("%9$@%0$@", nil), ("no place", "no place"), ("%d %s", "%d %s"),
+        ] as [(String, String?)] {
+            XCTAssertEqual(PushTexts.said("body", in: userInfo) { $0 == "order" ? text : nil }, shown, text)
+        }
+    }
+
     func testEveryRefusalAsADictionary() {
         let changes: [(PushRefusal.Change, [String: Any])] = [
             (.tags(set: ["a": 1], removed: ["b"]), ["type": "tags", "set": ["a": 1.0], "removed": ["b"]]),

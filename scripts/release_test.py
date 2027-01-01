@@ -99,6 +99,18 @@ class ReleaseTests(unittest.TestCase):
         self.push("another")
         self.assertEqual(self.release("tag"), "0.6.1")
 
+    def test_files_that_say_the_next_version_already_get_its_date(self):
+        self.release("tag")
+        self.git("checkout", "--quiet", "main")
+        for name in FILES:
+            (self.folder / name).write_text((self.folder / name).read_text().replace("0.5.0", "0.6.0"))
+        self.git("commit", "--quiet", "--all", "--message", "0.6.0, not published yet")
+        self.assertEqual(self.release("next"), "0.6.0")
+        self.release("write", "0.6.0")
+        self.assertRegex((self.folder / "CHANGELOG.md").read_text(), r"## Unreleased\n\n## 0\.6\.0 - \d{4}-\d\d-\d\d\n\n### Fixed\n")
+        self.git("commit", "--quiet", "--all", "--message", "0.6.0")
+        self.assertEqual(self.release("tag"), "0.6.0")
+
     def test_run_twice_it_publishes_once(self):
         self.push()
         pushed = self.git("rev-parse", "HEAD")

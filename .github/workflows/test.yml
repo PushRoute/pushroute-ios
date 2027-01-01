@@ -28,7 +28,7 @@ jobs:
       - run: swift build
       - run: swift test
       - run: xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build
-      # The code of the README that needs UIKit is compiled only here.
+      # With the tests. The code of the README that needs UIKit is compiled only here.
       - run: xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build-for-testing
       # Swift 6 language mode, strict concurrency: the package is compiled in Swift 5 mode for apps, and must stay clean in 6.
       - run: xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build SWIFT_VERSION=6

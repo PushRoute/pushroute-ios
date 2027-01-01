@@ -4,7 +4,7 @@
 Pod::Spec.new do |s|
   s.name = 'Pushroute'
   # Written by scripts/release.py. On main it is the last minor, and each release has its own.
-  s.version = '0.6.0'
+  s.version = '0.7.0'
   s.summary = 'iOS SDK of the Pushroute push platform: notifications, in-app messages and Live Activities.'
   s.description = <<~TEXT
     Registers the device, keeps its tags, groups and login in step with the platform, reports arrivals,
@@ -22,6 +22,6 @@ Pod::Spec.new do |s|
   s.source_files = 'Sources/Pushroute/**/*.swift'
   # The privacy manifest, in a bundle of its own as Apple asks of an SDK.
   s.resource_bundles = { 'Pushroute_Privacy' => ['Sources/Pushroute/PrivacyInfo.xcprivacy'] }
-  s.frameworks = 'Foundation', 'UserNotifications', 'UIKit', 'Network', 'Security', 'CryptoKit', 'UniformTypeIdentifiers', 'ImageIO'
-  s.weak_frameworks = 'ActivityKit'
+  s.frameworks = 'Foundation', 'UserNotifications', 'UIKit', 'Network', 'Security', 'CryptoKit', 'UniformTypeIdentifiers', 'ImageIO', 'Intents', 'UserNotificationsUI'
+  s.weak_frameworks = 'ActivityKit', 'WidgetKit'
 end

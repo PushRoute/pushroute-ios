@@ -250,11 +250,15 @@ final class InAppStore: @unchecked Sendable {
 
     /// - Parameter appId: what is kept is of this one.
     func use(appId: String, person: String?) {
-        update {
-            guard kept.appId != appId else { return }
+        let tells = update { () -> (@Sendable () -> Void)? in
+            guard kept.appId != appId else { return nil }
+            let isAnother = kept.appId != nil
             generation += 1
             kept = InAppKept(appId: appId, person: person)
+            // What is on the screen is of the app before.
+            return isAnother ? personListener : nil
         }
+        tells?()
         // The app may have been closed between one thing and the other.
         use(person: person)
     }

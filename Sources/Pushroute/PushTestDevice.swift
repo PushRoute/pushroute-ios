@@ -32,6 +32,46 @@ public enum PushTestDeviceError: Error, Equatable, Sendable {
     case refused(status: Int, code: String?)
 }
 
+extension PushTestDeviceError: LocalizedError {
+    /// In English, for a developer.
+    public var errorDescription: String? {
+        switch self {
+        case .notADevelopmentBuild: return "Only a build for development asks for the code of a test device."
+        case .notRegistered: return "The device is not registered with the push platform yet. Try again later."
+        case .tooManyRequests: return "This device asked for too many codes. Try again later."
+        case .offline: return "The push platform could not be reached. Try again with a connection."
+        case let .refused(status, _): return "The push platform refused the request (HTTP \(status))."
+        }
+    }
+}
+
+/// For Objective-C and the bridges of other languages: a stable domain and code, and the rest in `userInfo`.
+extension PushTestDeviceError: CustomNSError {
+    public static var errorDomain: String { "Pushroute.PushTestDeviceError" }
+
+    /// 1 not a development build, 2 not registered, 3 too many requests, 4 offline, 5 refused. They never change.
+    public var errorCode: Int {
+        switch self {
+        case .notADevelopmentBuild: return 1
+        case .notRegistered: return 2
+        case .tooManyRequests: return 3
+        case .offline: return 4
+        case .refused: return 5
+        }
+    }
+
+    /// The description; `retryAfter` in seconds for `.tooManyRequests`, if the server said; `status` and `code` for `.refused`.
+    public var errorUserInfo: [String: Any] {
+        var info: [String: Any] = [NSLocalizedDescriptionKey: errorDescription ?? ""]
+        if case let .tooManyRequests(retryAfter) = self { info["retryAfter"] = retryAfter }
+        if case let .refused(status, code) = self {
+            info["status"] = status
+            info["code"] = code
+        }
+        return info
+    }
+}
+
 /// Whether this is a build for development: the simulator, or an app signed with a profile that lets a debugger in.
 enum PushBuild {
     static let isDevelopment: Bool = {

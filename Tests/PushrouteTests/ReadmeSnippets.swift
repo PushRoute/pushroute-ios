@@ -24,6 +24,46 @@ private func ownActivity() async throws {
 }
 #endif
 
+// In the SDK of iOS since Xcode 26.
+#if canImport(WidgetKit) && os(iOS) && compiler(>=6.2)
+import WidgetKit
+
+@available(iOS 26.0, *)
+struct BalancePush: WidgetPushHandler {
+    func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {}   // the SDK reads the token in the app
+}
+#endif
+
+#if canImport(CallKit) && os(iOS)
+import AVFAudio
+import CallKit
+import PushrouteCalls
+
+@MainActor private final class Room {
+    func enter(_ id: String) async -> Bool { true }
+    func leave() {}
+    func sound(isOn: Bool) {}
+    func mute(_ isMuted: Bool) {}
+    func hold(_ isOnHold: Bool) {}
+}
+@MainActor private let room = Room()
+
+final class Calls: PushCallsDelegate {
+    func callAnswered(_ call: PushCall) async -> Bool {
+        await room.enter(call.data["room"] ?? call.id)      // your own connection; false ends the call
+    }
+    func callEnded(_ call: PushCall, reason: PushCallEnd) { room.leave() }
+    func callAudioChanged(isActive: Bool, session: AVAudioSession) { room.sound(isOn: isActive) }
+    func callMuted(_ call: PushCall, isMuted: Bool) { room.mute(isMuted) }
+    func callHeld(_ call: PushCall, isOnHold: Bool) { room.hold(isOnHold) }
+}
+
+@MainActor private func incomingCalls(_ calls: Calls) {
+    // In application(_:didFinishLaunchingWithOptions:), after Push.initialize, and at every launch
+    Push.Calls.start(calls)
+}
+#endif
+
 private let url = URL(string: "https://api.pushroute.dev")!
 private let proofFromYourBackend = "", openConversation = ""
 private let order = (id: "order-1", total: 1)
@@ -74,6 +114,7 @@ private func block8() async {
 private func block9() async {
     let granted = await Push.Notifications.requestPermission()               // shows the system's question once
     await Push.Notifications.requestPermission(provisional: true)            // quiet delivery, no question
+    await Push.Notifications.requestPermission(critical: true)               // also for critical alerts, with Apple's yes
     if !granted { await Push.Notifications.openSettings() }                  // after a no, only the settings change it
     switch Push.Notifications.permission { case .notAsked, .granted, .denied, .provisional: break }
 
@@ -114,10 +155,12 @@ private func block14() async {
     Push.Notifications.onClick { event in
         event.messageId   // the id of the message
         event.buttonId    // nil when the notification itself was tapped
+        event.picture     // the one of a carousel that was tapped, or nil
         event.button      // the button: id, text, url, isReply, isDestructive...
         event.replyText   // what the person wrote, for a button that asks for a text
-        event.url         // the message's address, or the pressed button's own
+        event.url         // the message's address, or the one of the button or the picture
         event.data        // [String: String]
+        event.message     // all that it said: title, body, subtitle, sound, badge, collapseId, image...
     }
 }
 
@@ -195,10 +238,20 @@ private func blockLogHandler() async {
 
 private func sendToJavaScript(_ fields: [String: Any]) {}
 
+private func testDevice() async {
+    do {
+        let code = try await Push.testDeviceCode()
+        print(code.formatted)   // ABCDE-FGHJK, for a screen of your debug menu
+    } catch {
+        print(error.localizedDescription)   // notADevelopmentBuild, notRegistered, tooManyRequests, offline or refused
+    }
+}
+
 private func blockBridges() async {
     Push.Notifications.requestPermission { granted in print(granted) }
     Push.eraseData { error in print(error?.localizedDescription ?? "erased") }
     Push.synced(timeout: 30) { done in print(done) }
+    Push.testDeviceCode { code, error in print(code?.dictionary ?? [:], error?.localizedDescription ?? "") }
 
     Push.User.addTags(dictionary: ["plan": "pro", "level": 3, "beta": true])   // a value of another kind is ignored
     Push.track("cart_updated", dictionary: ["items": 2, "gift": true])          // with a value of another kind, the event is
@@ -237,6 +290,10 @@ struct MyApp: App {
 
 private enum FiveMinutes {
     final class NotificationService: PushNotificationServiceExtension {}
+}
+
+private enum Carousel {
+    final class NotificationViewController: PushNotificationContentExtension {}
 }
 
 private enum ReplyTitle {
@@ -290,16 +347,16 @@ private final class ByHand: NSObject, UIApplicationDelegate, UNUserNotificationC
         }
     }
 
-    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
-                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         // False: the notification is not of this platform, and answering is yours.
         if !Push.Notifications.willPresent(notification, withCompletionHandler: completionHandler) {
             completionHandler([.banner, .list, .sound])
         }
     }
 
-    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
-                                withCompletionHandler completionHandler: @escaping () -> Void) {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         if !Push.Notifications.didReceive(response, withCompletionHandler: completionHandler) {
             completionHandler()
         }

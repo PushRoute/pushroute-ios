@@ -303,6 +303,23 @@ final class ExtensionTests: MediaTestCase {
         XCTAssertTrue(files[0].hasSuffix(".mp4"))
     }
 
+    func testTheTextOfTheMessageShowsWhenTheAppLacksTheOneThatItNames() async throws {
+        let service = make()
+        let content = UNMutableNotificationContent()
+        content.title = "order_title"
+        content.userInfo = [
+            "aps": ["alert": ["title-loc-key": "order_title", "body": "there"]], "push": ["id": "m1", "texts": ["title": "Hi"]],
+        ]
+        let done = expectation(description: "delivered")
+        let box = delivered
+        service.didReceive(UNNotificationRequest(identifier: "r", content: content, trigger: nil)) {
+            box.add($0)
+            done.fulfill()
+        }
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertEqual(delivered.all.last?.title, "Hi")
+    }
+
     func testASoundGoesBeforeTheImageAndAfterAVideo() async throws {
         let sound: [String: Any] = ["id": "m1", "audio": url("s.mp3").absoluteString, "image": url("i.png").absoluteString]
         StubWeb.serve([

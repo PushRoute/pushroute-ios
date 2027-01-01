@@ -5,6 +5,45 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 
 ## Unreleased
 
+### Added
+
+- **Widgets and controls that the backend has drawn again**: the SDK tells the platform which there are, and draws them again when a message says
+  so before iOS 26. There is no call for it: the app adds `.pushHandler` to its widgets. Such a message does not go to `onSilent`. A wrapper
+  has nothing to pass on. Built with Xcode 16, the SDK has no token of the widgets, and on iOS 26 they are drawn again as before it.
+- **A carousel of pictures**: a message with `carousel` shows 2 to 5 pictures, each with its title and its link, that a person swipes
+  through without opening the app. The app adds a notification content extension with
+  `final class NotificationViewController: PushNotificationContentExtension {}`. `PushClickEvent.picture` says which one was
+  tapped and `PushMessage.carousel` has them all, as `PushPicture`. A wrapper passes on `picture`, and has to add that extension to the app.
+- **Messages of a chat**: with `conversation`, the notification shows the name and the photo of who writes, in an app with the capability
+  Communication Notifications. `PushMessage.conversation` has it, as `PushConversation`. A wrapper has nothing to pass on, but its extension
+  has to be built with this version.
+- `Push.Notifications.requestPermission(critical:provisional:)` asks also for critical alerts, in an app with the entitlement of
+  Apple for them. With a completion handler for bridges, and `PRPush requestPermissionCritical:provisional:completion:`. A wrapper has to
+  pass on `critical`; Android has no such question.
+- A message may name a text of the app instead of saying it (`titleKey`, `bodyKey`, `subtitleKey` and their values). iOS shows it
+  with any version of the SDK, and the key when the app does not have the text. Now `PushNotificationServiceExtension` puts the
+  text of the message there. A wrapper has nothing to do, but its extension has to be built with this version.
+- `PushMessage` says `title`, `body`, `subtitle`, `sound`, `badge` and `collapseId`, as `PushNotification` on Android, and so do
+  the `dictionary` of a message and of the events. A wrapper passes them on in its `notification` object.
+- `PRPush testDeviceCodeWithCompletion:`, for the code of a test device from Objective-C, `Push.testDeviceCode(completion:)` and
+  `PushTestDeviceCode.dictionary`. A `PushTestDeviceError` has a description, and a stable domain and code as an `NSError`.
+
+### Changed
+
+- `Push.initialize` with another app id also erases the device of the first app from the platform, once the new app has registered the
+  phone. A wrong app id leaves that device where it is, and so does the device of another app that shares the keychain group. It is said again for up to 30 days
+  to a server that does not answer, and neither the rest nor `Push.eraseData()` waits for it.
+  Messages inside the app that waited for the first one no longer show.
+- What happened with a message inside the app and waited for a connection says how many seconds ago it was, as an opening does (`X-Ago`).
+- A picture of a message inside the app of more than 40 million pixels is not drawn, as on Android: the message shows without it.
+
+### Fixed
+
+- Changing the time of the phone no longer brings forward, or puts off, a message inside the app.
+- `Push.eraseData()` also deletes the pictures of messages inside the app that the phone kept, as on Android.
+- A file that is not a picture is no longer kept as the picture of a message inside the app. The message was shown
+  without one for up to 30 days, even after the address had a good one.
+
 ## 0.6.0 - 2027-01-01
 
 ### Added
