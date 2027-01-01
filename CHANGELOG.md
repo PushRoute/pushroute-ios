@@ -5,6 +5,8 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 
 ## Unreleased
 
+## 0.6.0 - 2027-01-01
+
 ### Added
 
 - **Events**: `Push.track(_:properties:)` says that something happened in the app, for the journeys of the platform, with up to
