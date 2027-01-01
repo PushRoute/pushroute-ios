@@ -97,8 +97,8 @@ To run the main ones on your machine:
 ```
 swift build
 swift test
-xcodebuild -scheme Pushroute-Package -destination 'generic/platform=iOS Simulator' build-for-testing
-xcodebuild -scheme Pushroute-Package -destination 'generic/platform=iOS Simulator' build SWIFT_VERSION=6
+xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build-for-testing
+xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build SWIFT_VERSION=6
 xcodebuild -project Example/PushExample.xcodeproj -scheme PushExample -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 swift package diagnose-api-breaking-changes origin/main
 ```

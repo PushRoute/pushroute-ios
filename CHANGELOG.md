@@ -10,12 +10,6 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 - **Widgets and controls that the backend has drawn again**: the SDK tells the platform which there are, and draws them again when a message says
   so before iOS 26. There is no call for it: the app adds `.pushHandler` to its widgets. Such a message does not go to `onSilent`. A wrapper
   has nothing to pass on. Built with Xcode 16, the SDK has no token of the widgets, and on iOS 26 they are drawn again as before it.
-- **Incoming calls**, in a product of its own, `PushrouteCalls`, and a pod with the same name: your backend makes the phone ring with
-  the call screen of iOS, also with the app closed. `Push.Calls.start` with a `PushCallsDelegate`, `Push.Calls.hangUp`,
-  `Push.Calls.ended` and `PushCall`. An app that does not add it links neither PushKit nor CallKit. Only calls
-  that arrive: one that begins in the app is refused. `callMuted` and `callHeld` are for the app to do. The platform does not offer them yet. A
-  wrapper passes on `callAnswered`, `callEnded`, `callMuted`, `callHeld` and `PushCall.dictionary`, starts it in the native
-  `didFinishLaunching`, and keeps it in a package of its own.
 - **A carousel of pictures**: a message with `carousel` shows 2 to 5 pictures, each with its title and its link, that a person swipes
   through without opening the app. The app adds a notification content extension with
   `final class NotificationViewController: PushNotificationContentExtension {}`. `PushClickEvent.picture` says which one was
@@ -36,7 +30,8 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 
 ### Changed
 
-- `Push.initialize` with another app id also erases the device of the first app from the platform. It is said again for up to 30 days
+- `Push.initialize` with another app id also erases the device of the first app from the platform, once the new app has registered the
+  phone. A wrong app id leaves that device where it is, and so does the device of another app that shares the keychain group. It is said again for up to 30 days
   to a server that does not answer, and neither the rest nor `Push.eraseData()` waits for it.
   Messages inside the app that waited for the first one no longer show.
 - What happened with a message inside the app and waited for a connection says how many seconds ago it was, as an opening does (`X-Ago`).

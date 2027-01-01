@@ -44,7 +44,7 @@ jobs:
             exit 1
           fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
-      - run: xcodebuild test -scheme Pushroute-Package -destination "platform=iOS Simulator,id=${{ steps.device.outputs.id }}" -quiet -resultBundlePath "$RUNNER_TEMP/tests.xcresult"
+      - run: xcodebuild test -scheme Pushroute -destination "platform=iOS Simulator,id=${{ steps.device.outputs.id }}" -quiet -resultBundlePath "$RUNNER_TEMP/tests.xcresult"
       # What is quiet above does not always name the test that failed, nor why.
       - name: What failed
         if: failure()

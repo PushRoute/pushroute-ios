@@ -12,7 +12,7 @@ Apple (`.p8`) loaded in the platform.
 library `Pushroute` in the app target.
 
 **2. Add the capabilities** to the app target (Signing & Capabilities): Push Notifications, and Keychain Sharing with one
-group of your choice, first in the list.
+group of this app only, first in the list.
 
 **3. Initialize at launch**, and ask for the permission when the person wants notifications:
 
@@ -125,6 +125,9 @@ finds the device's credentials and the platform's address in the keychain item t
 both targets share a group; it needs no configuration of its own. Open the app once after installing, or the
 extension has nothing to read.
 
+**Each app needs a group of its own**, shared only with its extensions. Two apps of one team with the same group write over the device of
+each other, and each registers as a new one whenever the other was opened.
+
 If the shared group cannot be first in the entitlements, name it, with the team prefix, in both places:
 `Push.initialize(..., keychainAccessGroup: "ABCDE12345.com.example.shared")` and, in the extension,
 `override var keychainAccessGroup: String? { "ABCDE12345.com.example.shared" }`.
@@ -154,7 +157,8 @@ let id = Push.deviceId          // for support; nil after eraseData()
 ```
 
 Call it at launch. Again with the same values it does nothing, and with another app id it goes on as a new device of
-that app: nothing of the first one is kept, and its device is erased from the platform. If that server does not answer, the SDK asks it
+that app: nothing of the first one is kept, and its device is erased from the platform once the new app has registered this phone: with a
+wrong app id, the device of the first stays where it is. If that server does not answer, the SDK asks it
 again, each time later, for 30 days, and nothing else waits for it. The SDK registers the device at the first launch, again
 when something about it changes (token, permission, language, time zone, app version), and otherwise once a day, the first
 time that somebody has the app in front of them: a day of normal use is one registration, however many times the app is opened and
@@ -513,43 +517,6 @@ struct BalancePush: WidgetPushHandler {
 - The SDK looks at which there are when the app is opened. One placed since then is told the next time.
 - The system decides when, and lets a widget be drawn some tens of times a day. While you try it, Settings, Developer has
   "WidgetKit Developer Mode", with no limit.
-
-### Incoming calls
-
-Only for an app where people call each other. Your backend makes the phone of one person ring, with the call screen of iOS, also with the
-app closed. **The platform does not offer it yet.** It is a product of its own, `PushrouteCalls` (and a pod with that name), so that an app
-without calls takes neither PushKit nor CallKit. Add it to the app target, and not to the extension. Add the background mode **Voice over IP** next to the capability Push Notifications.
-
-```swift
-import AVFAudio
-import PushrouteCalls
-
-final class Calls: PushCallsDelegate {
-    func callAnswered(_ call: PushCall) async -> Bool {
-        await room.enter(call.data["room"] ?? call.id)      // your own connection; false ends the call
-    }
-    func callEnded(_ call: PushCall, reason: PushCallEnd) { room.leave() }
-    func callAudioChanged(isActive: Bool, session: AVAudioSession) { room.sound(isOn: isActive) }
-    func callMuted(_ call: PushCall, isMuted: Bool) { room.mute(isMuted) }
-    func callHeld(_ call: PushCall, isOnHold: Bool) { room.hold(isOnHold) }
-}
-```
-
-```swift
-// In application(_:didFinishLaunchingWithOptions:), after Push.initialize, and at every launch
-Push.Calls.start(calls)
-```
-
-- **Call `start` at every launch, and there.** The system launches the app in the background for a call. If the call does not show at
-  once it ends the app, and after some times it sends it no more calls. The SDK shows every one that arrives, also one that is already over.
-- Keep the delegate: the SDK holds it weakly. Start the sound in `callAudioChanged`, not before.
-- `Push.Calls.hangUp(id)` when the person hangs up in a screen of yours, and `Push.Calls.ended(id)` when the other side did and your own
-  connection said so. Tell your backend how it ended: the platform does not.
-- While it rings, the SDK asks the platform every 4 seconds whether it is over, because Apple lets no second push say it.
-- **When `callMuted` says so, stop sending the sound of the person**, and in `callHeld` both ways: the system shows it as done.
-- **Only calls that arrive.** One that begins in the app is not here yet, and the SDK refuses it. An app has one `CXProvider` only, so an
-  app that shows those too with CallKit keeps its own code for all its calls. The call screen has no keypad.
-- It needs no permission for notifications. The simulator gets no such push: try it on an iPhone.
 
 ### Outcomes
 
@@ -1006,8 +973,6 @@ and no contacts.
 | That this device asks for a code for a test device, and nothing more | When the app calls `Push.testDeviceCode()`, only in a build for development |
 | The token that starts Live Activities of each type, with whether the system can follow channels (iOS 18 or later); the token of each activity, its id, and that it is over | When the system gives them, only for the types the app follows |
 | That there is a widget of the app on the phone, and the tokens by which the system draws the widgets and the controls again. Not which ones, nor what they show | When it changes, and once a week. Nothing in an app with no widget placed |
-| The token that Apple gives for calls, and that the app takes them | Only with `PushrouteCalls`: when the system gives it, and once a day |
-| The id of a call, to ask whether it is over | Only with `PushrouteCalls`: when one arrives, and every 4 seconds while it rings |
 | **Never**: the text of a reply, the address of a link, the contents of `data`, the names given to `Push.InApp.trigger` | |
 
 To whoever hosts the picture, the video or the sound of a message (the platform, or the address the message names): a
@@ -1027,13 +992,12 @@ when nothing changes), and the device's IP address as with any request.
 - In the app's preferences: the tags, groups and user id as last confirmed, the changes still to send, the
   switch, the language, the last registration including the push token and the time zone, the id and the time of the last message
   opened, when the groups and tags taken away lately were, and until when the server asked to wait. Never the secret, never a proof.
-  Apart from them, the tokens of the Live Activities and of the widgets it told the platform, and the one of the calls in an app with
-  `PushrouteCalls`.
+  Apart from them, the tokens of the Live Activities and of the widgets it told the platform.
 
 - Also in the preferences, the messages inside the app that are for this device, and how many times and when each was shown. Their
   pictures are in the caches, for 30 days.
 - In the keychain, from a tap on a carousel until the app reads it: the id of the message and the number of the picture.
-- The system keeps who wrote each message with a `conversation` (id, name and photo) and its text, until `Push.logout()` or `Push.eraseData()`.
+- The system keeps who wrote each message with a `conversation` (id, name and photo) and its text, until the person logs out, another one logs in or `Push.eraseData()`.
 - In the extension's temporary folder: the files it attached, deleted when a later notification arrives.
 
 A reply that no handler has had yet is in memory only. `Push.eraseData()` deletes all but those files and what an app before still has to be told, on the platform and
@@ -1078,7 +1042,6 @@ The same calls do the same on both, but for this:
 | Silent messages | To `onSilent`, without `collapseId` | To `addSilentListener` |
 | Live activities | `Push.LiveActivities`, or `Push.Activities`; a widget of the app draws them | `Push.Activities`, from 0.7.0 on; the SDK draws them, or the app with `setDrawer` |
 | Widgets drawn again | The app adds `.pushHandler` to them; before iOS 26 the message wakes the app | The message wakes the app: nothing to add |
-| Incoming calls | `PushrouteCalls`, with the screen of CallKit; the SDK asks the platform whether a call is over | `pushroute-calls`, with the call notification of the system; a push says that a call is over |
 | A carousel | An extension of the app shows it, from the SDK | The SDK shows it: nothing to add |
 | `setBadge` | Sets the number on the icon | Does nothing and answers false: the launcher counts the notifications on the screen |
 | What is read back right after `initialize` | What the last launch left | Nothing for a moment, while the files are read |
@@ -1100,11 +1063,12 @@ And a message says some things that only one of them can do. What does nothing i
 
 ### 0.7.0
 
-The calls of 0.6.0 are the same. New: [incoming calls](#incoming-calls) in a product of its own, [a carousel of pictures](#a-carousel-of-pictures), [who writes](#messages-of-a-chat) in a message of a chat, `requestPermission(critical:)`, for
+The calls of 0.6.0 are the same. New: [a carousel of pictures](#a-carousel-of-pictures), [who writes](#messages-of-a-chat) in a message of a chat, `requestPermission(critical:)`, for
 [critical alerts](#the-permission-and-the-persons-switch), and the service extension shows the text of the message when the app does not
 have the one that it names. The backend may also have [the widgets](#widgets-and-controls) drawn again. See [Texts that the app has](#texts-that-the-app-has). `PushMessage` says the texts of the message, its sound, its
 number and what it replaces, and Objective-C can ask for [the code of a test device](#the-code-of-a-test-device). What 0.6.0 kept
-on the phone is still good, and so are the events that wait.
+on the phone is still good, and so are the events that wait. `Push.initialize` with another app id now erases the device of the first app
+from the platform, once the new one has registered the phone.
 
 ### 0.6.0
 
@@ -1169,11 +1133,11 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 
 The example app is built with `xcodebuild -project Example/PushExample.xcodeproj -scheme PushExample -destination
 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`, and the package in the language mode of Swift 6 with
-`xcodebuild -scheme Pushroute-Package -destination 'generic/platform=iOS Simulator' build SWIFT_VERSION=6`.
+`xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build SWIFT_VERSION=6`.
 
 They run on a Mac against a server and system services made for the tests. macOS is a platform of the
 package only for that; the SDK is for iOS. The code of this guide is compiled with them: the parts with UIKit only in
-the build for iOS, `xcodebuild -scheme Pushroute-Package -destination 'generic/platform=iOS Simulator' build-for-testing`. The
+the build for iOS, `xcodebuild -scheme Pushroute -destination 'generic/platform=iOS Simulator' build-for-testing`. The
 proofs of the backend are made with `node`, `go` and `python3`, whichever there is; `PUSH_TEST_PYTHON` names a Python that
 has PyJWT.
 
@@ -1185,7 +1149,7 @@ On each pull request, before each release and every Monday, the workflow `device
 | iOS 26 | The newest that GitHub's runners have |
 
 The SDK supports iOS 15 and later. iOS 15 to 17 are not run each week, and neither is a beta: the runners do not have
-them. To run the tests on a simulator of your own: `xcodebuild test -scheme Pushroute-Package -destination 'platform=iOS
+them. To run the tests on a simulator of your own: `xcodebuild test -scheme Pushroute -destination 'platform=iOS
 Simulator,name=<an iPhone you have>'`.
 
 `RealServerTests` run only when the environment names a server. They use the SDK's own HTTP against the platform on

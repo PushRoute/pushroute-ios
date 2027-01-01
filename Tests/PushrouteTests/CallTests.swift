@@ -319,8 +319,8 @@ final class CallTests: XCTestCase {
         XCTAssertNotNil(door.notes)
     }
 
-    /// An app without calls links neither of them, and has nothing to explain in the review of the store.
-    func testOnlyTheProductOfTheCallsNamesPushKitAndCallKit() throws {
+    /// An app links neither of them, and has nothing to explain in the review of the store. Nor can it take the calls yet.
+    func testNoAppTakesTheCalls() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let core = root.appendingPathComponent("Sources/Pushroute")
         let files = try FileManager.default.contentsOfDirectory(atPath: core.path).filter { $0.hasSuffix(".swift") }.map(core.appendingPathComponent)
@@ -329,12 +329,9 @@ final class CallTests: XCTestCase {
             let text = try String(contentsOf: file, encoding: .utf8)
             for name in ["PushKit", "CallKit", "import PushrouteCalls"] { XCTAssertFalse(text.contains(name), "\(file.lastPathComponent): \(name)") }
         }
-    }
-
-    /// Both pods go out with the same number.
-    func testThePodOfTheCallsHasTheVersionOfTheSDK() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let podspec = try String(contentsOf: root.appendingPathComponent("PushrouteCalls.podspec"), encoding: .utf8)
-        XCTAssertTrue(podspec.contains("s.version = '\(URLSessionTransport.version)'"))
+        let package = try String(contentsOf: root.appendingPathComponent("Package.swift"), encoding: .utf8)
+        XCTAssertEqual(package.components(separatedBy: ".library(").count, 2)
+        XCTAssertTrue(package.contains(#"products: [.library(name: "Pushroute", targets: ["Pushroute"])]"#))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("PushrouteCalls.podspec").path))
     }
 }
