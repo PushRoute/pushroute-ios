@@ -174,7 +174,7 @@ final class BridgeTests: XCTestCase {
     func testAMessageInsideTheAppAsADictionary() {
         let message = PushInAppMessage(
             id: "c1", form: .card, title: "Hi", body: "There",
-            buttons: [PushInAppButton(id: "ok", text: "OK", action: .link, url: URL(string: "myapp://offer"))], event: nil, isTest: false)
+            buttons: [PushInAppButton(id: "ok", text: "OK", action: .link, url: URL(string: "myapp://offer"))], event: nil, isTest: false, asksForReview: false)
         assertJSON(message.dictionary)
         XCTAssertEqual(message.dictionary["form"] as? String, "card")
         XCTAssertNil(message.dictionary["event"])

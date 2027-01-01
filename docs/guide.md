@@ -56,7 +56,7 @@ and add the library `Pushroute` to the app target and to the notification servic
 a `Package.swift`:
 
 ```swift
-dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.7.0")],
+dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.8.0")],
 targets: [.target(name: "App", dependencies: [.product(name: "Pushroute", package: "pushroute-ios")])]
 ```
 
@@ -599,6 +599,16 @@ For each thing that happens one message shows, the most important; the others wa
 talks to the server anyway, once an hour at most, and only if the app has some. A message that a later platform describes in a way this version
 does not know is left out, and the others show.
 
+From 0.8.0 on, a message may ask for a review of the app, with nothing to add in the app:
+
+- One that is only the window of Apple. The SDK asks for it when what you chose in the console happens; `message.asksForReview` says so in
+  `shouldShow`, and its texts are empty. For who reads `form`, it is a `.card`.
+- A button of a message. The SDK asks Apple once the message has gone from the screen; `event.button.asksForReview` says so in `onButton`,
+  and its `action` is `.close`. With the page of the App Store chosen in the console it is a link like any other.
+
+Apple decides whether its window shows, three times a year to each person at most, and does not say it. In TestFlight it never shows, and in
+a build of Xcode it always does. The SDK asks once in 120 days at most.
+
 ### Erasing
 
 ```swift
@@ -959,7 +969,7 @@ and no contacts.
 |---|---|
 | A random device id made by the SDK, and a random secret that proves later calls come from the same installation (the platform keeps only its hash) | Every call, and never to another address: a redirection is not followed |
 | The app's public key | Every call |
-| The name and the version of the SDK, as `pushroute-ios/0.7.0` | Every call |
+| The name and the version of the SDK, as `pushroute-ios/0.8.0` | Every call |
 | That it is iOS, the push token Apple gives the app, and whether the build is a development one | Registration |
 | The language (the system's first preferred language, or the one the app set) | Registration |
 | The time zone the phone is set to, as `America/Sao_Paulo`. It is a setting and not a place: the location is never read | Registration, and again when it changes |
@@ -1063,6 +1073,11 @@ And a message says some things that only one of them can do. What does nothing i
 | `sound` | A file of the app | From Android 8 on, the sound is the one of the channel |
 
 ## From an earlier version
+
+### 0.8.0
+
+Change the version of the package: the calls of 0.7.0 are the same, and what it kept on the phone is still good. New: [messages that ask for a
+review](#messages-inside-the-app) of the app, which whoever writes them turns on in the console.
 
 ### 0.7.0
 

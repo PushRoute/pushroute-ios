@@ -193,4 +193,98 @@ private final class HeldPictures: @unchecked Sendable {
         phone.center.trigger("x")
         XCTAssertEqual(phone.stage.shown, ["a", "a"])
     }
+
+    // MARK: Reviews
+
+    /// As the platform sends it: the texts are there, with nothing in them.
+    private func review(_ id: String, _ more: [String: Any] = [:]) -> [String: Any] {
+        campaign(id, ["form": "review", "title": "", "body": "", "buttons": [Any](), "times": 3, "hoursApart": 2_880, "event": "x"].merging(more) { $1 })
+    }
+
+    func testAReviewIsAskedOfTheStoreAndNothingGoesOverItsWindow() {
+        let phone = InAppPhone()
+        phone.give([review("r"), campaign("a", ["event": "y"])])
+        phone.center.appIsActive()
+        phone.center.trigger("x")
+        phone.center.trigger("y")
+        XCTAssertEqual(phone.stage.reviews, 1)
+        XCTAssertEqual(phone.stage.shown, [], "the window of the store may be there")
+        XCTAssertEqual(phone.reports, ["r shown"])
+        phone.pass(30)
+        XCTAssertEqual(phone.stage.shown, ["a"])
+    }
+
+    func testItIsAskedOnceIn120DaysWhicheverMessageAsks() {
+        let phone = InAppPhone()
+        phone.give([review("r"), review("other", ["event": "y"])])
+        phone.center.appIsActive()
+        for (day, event, times) in [(0.0, "x", 1), (1, "y", 1), (118, "x", 1), (1, "x", 2), (1, "y", 2)] {
+            phone.pass(day * 86_400)
+            phone.center.trigger(event)
+            XCTAssertEqual(phone.stage.reviews, times, "\(day) \(event)")
+        }
+        XCTAssertEqual(phone.reports, ["r shown", "r shown"], "the server has to know when the last one was")
+        // It is kept for the next start.
+        let next = phone.make(InAppStore(storage: phone.storage, now: { [clock = phone.clock] in clock.now }))
+        next.appIsActive()
+        next.trigger("x")
+        XCTAssertEqual(phone.stage.reviews, 2)
+    }
+
+    func testAButtonAsksOnceOursIsGoneAndCountsAsAsking() {
+        let phone = InAppPhone()
+        let ask: [String: Any] = ["id": "go", "text": "Rate the app", "action": "review"]
+        phone.give([campaign("m", ["buttons": [ask], "times": 2]), review("r")])
+        phone.center.appIsActive()
+        XCTAssertEqual(phone.stage.shown, ["m"])
+        phone.stage.press("go")
+        XCTAssertEqual(phone.stage.reviews, 1)
+        XCTAssertFalse(phone.stage.wasUnder)
+        XCTAssertEqual(phone.opened, [])
+        XCTAssertEqual(phone.reports, ["m shown", "m pressed go"])
+        phone.pass(60)
+        phone.center.trigger("x")
+        XCTAssertEqual(phone.stage.reviews, 1, "the store was asked a minute ago")
+    }
+
+    func testAnAppMayTakeTheButtonAndSeesAButtonThatCloses() {
+        let phone = InAppPhone()
+        phone.give([campaign("m", ["buttons": [["id": "go", "text": "Rate the app", "action": "review"]]])])
+        var heard: [PushInAppButton] = []
+        let observation = phone.center.onButton { heard.append($0.button); $0.preventDefault() }
+        phone.center.appIsActive()
+        phone.stage.press("go")
+        XCTAssertEqual(heard.map(\.action), [.close])
+        XCTAssertEqual(heard.first?.asksForReview, true)
+        XCTAssertEqual(heard.first?.dictionary["asksForReview"] as? Bool, true)
+        XCTAssertEqual(phone.stage.reviews, 0)
+        withExtendedLifetime(observation) {}
+    }
+
+    func testAReviewWaitsForAScreenAndOneThatIsTriedCountsNothing() {
+        let phone = InAppPhone()
+        phone.stage.hasScreen = false
+        phone.give([review("r", ["test": 1_800_000_000])])
+        phone.center.appIsActive()
+        XCTAssertEqual(phone.stage.reviews, 0)
+        phone.stage.hasScreen = true
+        phone.pass(1)
+        phone.pass(1)
+        XCTAssertEqual(phone.stage.reviews, 1)
+        XCTAssertEqual(phone.reports, [])
+    }
+
+    /// The fields of this version are not in what an earlier one wrote.
+    func testWhatWasKeptWithNoWordOfReviewsIsRead() throws {
+        let button = Data(#"{"id":"go","text":"Go","action":"close"}"#.utf8)
+        XCTAssertFalse(try JSONDecoder().decode(PushInAppButton.self, from: button).asksForReview)
+    }
+
+    func testAFormOfALaterPlatformIsLeftOutAndTheOthersShow() {
+        let phone = InAppPhone()
+        let later = campaign("button", ["buttons": [["id": "go", "text": "Go", "action": "dance"]]])
+        phone.give([campaign("new", ["form": "sheet"]), later, campaign("a")])
+        phone.center.appIsActive()
+        XCTAssertEqual(phone.stage.shown, ["a"])
+    }
 }

@@ -5,14 +5,27 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 
 ## Unreleased
 
+**Not tried on a real phone yet**: neither the window of Apple, alone or after a button, nor what is under "Fixed". The tests stand in for both.
+
+### Added
+
+- **Reviews**: a message inside the app may ask for a review in the App Store, with nothing to add in the app. Either the window of Apple
+  alone, or a button of a message, which asks once the message has gone. Apple decides whether its window shows. The SDK asks once in 120 days
+  at most. `PushInAppMessage.asksForReview` and `PushInAppButton.asksForReview` say that it is one of these. Such a message has empty texts and the
+  form `.card`, and such a button the action `.close`: a `switch` over either goes on compiling. In the `dictionary` of both, `asksForReview` is there
+  only when it is true, and a wrapper passes it on.
+
 ### Fixed
 
 - **`Push.eraseData()` erases the device of this app and no other**, when several apps of a team share a keychain group. In versions 0.5.0 to
   0.7.0, called before `Push.initialize`, it could erase the device of another app of the group. It now throws `PushError.notInitialized` when what is in the keychain may be of another app, and
   erases nothing: call `initialize` first.
-- **`Push.eraseData()` does not say that it is done while the device of this app is still at the platform**, as it could in the same versions
-  when another app of the group had written over its credentials. It throws, or erases its own device if this run of the app knows it. An app
+- **`Push.eraseData()` throws when the keychain has the credentials of another app of the group instead of its own.** In the same versions it
+  could end with no error while the device of this app was still at the platform. It throws, or erases its own device if this run of the app knows it. An app
   that was written over and then called `initialize` is a new device, and the one before can only be erased from your backend: the log warns.
+  **One case is left**: if that other app then erased its own data, the keychain has nothing, and `eraseData()` called before `initialize`
+  still ends with no error while the device of this app stays at the platform. To avoid it, give each app a keychain group of its own and name
+  it in `initialize(..., keychainAccessGroup:)`.
 - **`Push.eraseData()` leaves the credentials of other apps in the keychain.** In an app with a keychain group of its own first and a shared one
   second, it also deleted the ones of another app in the shared group: that app registered as a new device, and its device of before stayed at
   the platform with nobody to erase it.
