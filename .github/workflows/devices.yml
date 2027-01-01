@@ -48,6 +48,4 @@ jobs:
       # What is quiet above does not always name the test that failed, nor why.
       - name: What failed
         if: failure()
-        run: |
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult" || true
-          xcrun xcresulttool get log --type action --path "$RUNNER_TEMP/tests.xcresult" | grep -E "started\.|failed|error|Restarting|crash" | tail -40 || true
+        run: xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult"

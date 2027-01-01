@@ -147,6 +147,19 @@ final class ConversationTests: XCTestCase {
 }
 
 final class CarouselAndConversationExtensionTests: MediaTestCase {
+    /// The first attachment and the first intent of a process wait for services of the system. In a simulator that has just started on a
+    /// slow machine that alone passes the 10 seconds given to the extension, so it is done before they count.
+    override class func setUp() {
+        super.setUp()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("push-first-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try? Data("picture".utf8).write(to: file)
+        _ = try? UNNotificationAttachment(identifier: "first", url: file, options: [UNNotificationAttachmentOptionsTypeHintKey: "public.png"])
+        if let one = PushMessage(userInfo: ["push": ["id": "first", "conversation": ["id": "first", "sender": ana]]])?.conversation?.intent(text: "Hi", face: Data([1])) {
+            _ = PushConversation.put(one, on: UNMutableNotificationContent())
+        }
+    }
+
     private let world = World()
     private let categories = FakeCategories(["APP"])
 
