@@ -147,10 +147,18 @@ private func blockUsage() async {
     // What came of it.
     Push.trackOutcome("purchase", value: 19.90, id: order.id)
 
+    // What happened, for the journeys.
+    Push.track("cart_updated", properties: ["items": 2])
+
     // What was tapped.
     Push.Notifications.onClick { event in
         print(event.messageId, event.buttonId ?? "opened", event.data)
     }
+}
+
+private func blockEvents() async {
+    Push.track("cart_updated")
+    Push.track("cart_updated", properties: ["items": 2, "gift": true, "plan": "pro"])
 }
 
 private func block20() async {
@@ -193,6 +201,7 @@ private func blockBridges() async {
     Push.synced(timeout: 30) { done in print(done) }
 
     Push.User.addTags(dictionary: ["plan": "pro", "level": 3, "beta": true])   // a value of another kind is ignored
+    Push.track("cart_updated", dictionary: ["items": 2, "gift": true])          // with a value of another kind, the event is
     let fields: [String: Any] = Push.state.dictionary
     Push.Notifications.onClick { event in sendToJavaScript(event.dictionary) }
     Push.onChangeRefused { refusal in sendToJavaScript(refusal.dictionary) }  // refusal["change"]["type"]: "joinGroup"...

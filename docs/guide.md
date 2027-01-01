@@ -498,6 +498,32 @@ and nothing is told to the app.
 - An outcome the server refuses is dropped with a warning in the log. It does not reach `Push.onChangeRefused`.
 - Do not put anything personal in `name` or `id`.
 
+### Events
+
+Something that happened in the app, with its details, for the journeys of the platform: an event may start one, or be what it
+waits for.
+
+```swift
+Push.track("cart_updated")
+Push.track("cart_updated", properties: ["items": 2, "gift": true, "plan": "pro"])
+```
+
+**Declare the names first**, in the console of the platform, in Events. One that is not declared is refused, and dropped here with
+a warning in the log: `400 unknown_event`.
+
+- `name`, and the name of each property: 1 to 64 of `A-Z a-z 0-9 _ -`. Up to 20 properties, each a text of up to 256
+  characters, a number or a boolean, and 2 KB in all. An event outside the limits is ignored, with a warning in the log.
+- Offline it waits on the device, in order with every other change, and says how long ago it happened. Up to 500 events
+  wait, apart from the openings and outcomes; past that the oldest are dropped. Each has an id made by the SDK, so a retry
+  never counts twice.
+- A device may say some 500 events in a day (UTC). Past them the platform answers `429 slow_down`: that event is dropped,
+  and nothing else waits for it.
+- A platform without events, or with them turned off, takes none: they are dropped, and the rest goes on.
+- It is for what people do, and not for each screen or each tap. To count something and credit it to the notification that led to
+  it, use an [outcome](#outcomes).
+- After `Push.eraseData()` events are not counted until the app asks for something again, as outcomes.
+- Do not put anything personal in them.
+
 ### Messages inside the app
 
 Banners, cards and full screens that are written in the console of the platform, for who is using the app, also without
@@ -544,8 +570,8 @@ with no credentials there, it forgets what was asked for and not sent. It throws
 there is nothing at all.
 
 Afterwards the SDK sends nothing until the app asks for something again: a tag, a group, a login, `optIn()` or
-`requestPermission()`. That registers a new device. Leaving a group, removing a tag, `logout()`, `optOut()` and outcomes
-do not. Do not make such calls at launch for a person who erased their data.
+`requestPermission()`. That registers a new device. Leaving a group, removing a tag, `logout()`, `optOut()`, outcomes
+and events do not. Do not make such calls at launch for a person who erased their data.
 
 ### The log
 
@@ -577,6 +603,7 @@ Push.eraseData { error in print(error?.localizedDescription ?? "erased") }
 Push.synced(timeout: 30) { done in print(done) }
 
 Push.User.addTags(dictionary: ["plan": "pro", "level": 3, "beta": true])   // a value of another kind is ignored
+Push.track("cart_updated", dictionary: ["items": 2, "gift": true])          // with a value of another kind, the event is
 let fields: [String: Any] = Push.state.dictionary
 Push.Notifications.onClick { event in sendToJavaScript(event.dictionary) }
 Push.onChangeRefused { refusal in sendToJavaScript(refusal.dictionary) }  // refusal["change"]["type"]: "joinGroup"...
@@ -591,6 +618,7 @@ A `PushError` has the domain `Pushroute.PushError` and the codes 1 (not initiali
 [PRPush initializeWithAppId:@"my-app" appKey:@"pk_..." baseURL:[NSURL URLWithString:@"https://api.pushroute.dev"]
                     options:@{@"opensLinks": @YES}];   // and keychainAccessGroup, tokenRequest: @"onceAllowed"
 [PRPush addTags:@{@"plan": @"pro", @"level": @3}];
+[PRPush track:@"cart_updated" properties:@{@"items": @2}];   // properties may be nil
 [PRPush onClick:^(NSDictionary *event) { NSLog(@"%@", event[@"messageId"]); }];
 [PRPush requestPermissionProvisional:NO completion:^(BOOL granted) {}];
 [PRPush openSettingsWithCompletion:^(BOOL opened) {}];
@@ -810,7 +838,8 @@ and no contacts.
 | That a message arrived, when the platform asks this device to confirm it | On arrival |
 | That a notification was opened, and the id of the button pressed | On the tap. Not when it is swiped away, nor when the app is opened from its icon |
 | An outcome: its name, its value and its id, as the app gives them (or a random id), and the id of the message it is credited to | When the app calls `trackOutcome` |
-| How many seconds ago an opening or an outcome happened, measured by the phone since then, not its date and time | When one waited for a connection |
+| An event: its name and its properties, as the app gives them, and a random id | When the app calls `track` |
+| How many seconds ago an opening, an outcome or an event happened, measured by the phone since then, not its date and time | When one waited for a connection |
 | That a message inside the app was shown or closed, and the id of the button pressed | Once for each |
 | That this device asks for a code for a test device, and nothing more | When the app calls `Push.testDeviceCode()`, only in a build for development |
 | The token that starts Live Activities of each type, with whether the system can follow channels (iOS 18 or later); the token of each activity, its id, and that it is over | When the system gives them, only for the types the app follows |
@@ -852,12 +881,12 @@ It declares:
 |---|---|---|
 | Identifiers, Device ID | The device id the SDK makes, and the push token | App functionality |
 | Identifiers, User ID | The user id, if you use `Push.login` | App functionality |
-| Usage Data, Product Interaction | Arrivals, openings and outcomes | Analytics |
+| Usage Data, Product Interaction | Arrivals, openings, outcomes and events | Analytics |
 | Other Data | The settings a message needs: language, time zone, version of the app, whether notifications are allowed | App functionality |
 
 The time zone is not Location: it is a setting of the phone, as the language is, and says neither where it is nor in which
 country. "Other Data" is declared since 0.3.0, also for what was sent before it. The labels in App Store Connect are yours to
-fill in. Add what your app puts in tags, and "Purchases" if your outcomes tell them.
+fill in. Add what your app puts in tags and in the properties of events, and "Purchases" if your outcomes or events tell them.
 
 The table is checked against the code: `WhatIsSentTests` lists every field and header the SDK's own calls send, and a field
 added to the SDK fails it until this section, the manifest and these answers say it too. Read this section again before

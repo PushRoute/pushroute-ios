@@ -99,6 +99,29 @@ enum PushLimits {
         return nil
     }
 
+    static let eventProperties = 20, eventBytes = 2_048
+
+    /// Nil when the event is fine, or why it is not.
+    static func problem(event: String, properties: [String: PushTagValue]) -> String? {
+        if !isId(event) { return "its name must be 1 to 64 characters of A-Z a-z 0-9 _ -" }
+        if properties.count > eventProperties { return "it has at most \(eventProperties) properties" }
+        for (key, value) in properties {
+            if !isId(key) { return "the name of a property must be 1 to 64 characters of A-Z a-z 0-9 _ -" }
+            switch value {
+            case let .string(text) where length(text) > tagText: return "a text in a property has at most \(tagText) characters"
+            case let .number(number) where !number.isFinite: return "a number in a property must be finite"
+            case .list: return notAProperty
+            default: break
+            }
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        if let bytes = try? encoder.encode(properties), bytes.count > eventBytes { return "its properties have at most \(eventBytes) bytes in all" }
+        return nil
+    }
+
+    static let notAProperty = "a property is a text, a number, true or false"
+
     /// The characters of the ids the server makes.
     static func isId(_ text: String, max: Int = 64) -> Bool {
         !text.isEmpty && text.utf8.count <= max && text.utf8.allSatisfy { byte in

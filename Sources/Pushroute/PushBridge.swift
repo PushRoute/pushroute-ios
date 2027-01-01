@@ -162,9 +162,26 @@ extension PushCore {
         }
         changeTags(set: tags)
     }
+
+    /// See `Push.track(_:dictionary:)`.
+    func track(_ name: String, dictionary: [String: Any]) {
+        var properties: [String: PushTagValue] = [:]
+        for (key, value) in dictionary where !(value is NSNull) {
+            guard let property = PushTagValue(any: value) else {
+                environment.logger.log(.warning, "event ignored: \(PushLimits.notAProperty)")
+                return
+            }
+            properties[key] = property
+        }
+        track(name, properties: properties)
+    }
 }
 
 extension Push {
+    /// `track(_:properties:)` with the properties as a bridge gives them: texts, numbers, booleans or dates. One that is
+    /// `NSNull` is left out; with one of another kind the event is ignored, with a warning in the log.
+    public static func track(_ name: String, dictionary: [String: Any]) { core.track(name, dictionary: dictionary) }
+
     /// `eraseData()` with a completion handler, called on the main thread with nil or a `PushError`.
     public static func eraseData(completion: @escaping @Sendable (Error?) -> Void) {
         Task {

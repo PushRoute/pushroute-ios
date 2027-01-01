@@ -130,6 +130,17 @@ public enum Push {
         core.trackOutcome(name, value: value, id: id)
     }
 
+    /// Says that something happened in the app, as `cart_updated`, for the journeys of the platform: an event may start one,
+    /// or be what it waits for. Like every change, it is kept on the device until the server has it, with the moment it
+    /// happened. One outside the limits is ignored with a warning in the log.
+    /// - Parameters:
+    ///   - name: 1 to 64 characters of `A-Z a-z 0-9 _ -`, as declared in the console of the platform.
+    ///   - properties: up to 20, as `["items": 2, "gift": true]`. Their names as that of the event; each a text of up to 256
+    ///     characters, a number or a boolean, not a list; 2 KB in all.
+    public static func track(_ name: String, properties: [String: PushTagValue] = [:]) {
+        core.track(name, properties: properties)
+    }
+
     /// How much the SDK writes to the system's log, subsystem `Pushroute`. By default `.warning`.
     /// Above `.debug` no line names a token, a user id or a key.
     public static func setLogLevel(_ level: PushLogLevel) { core.environment.logger.level = level }

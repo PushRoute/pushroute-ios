@@ -124,6 +124,10 @@ public final class PushObjC: NSObject {
         Push.trackOutcome(name, value: value?.doubleValue, id: outcomeId)
     }
 
+    /// `Push.track(_:dictionary:)`: texts, numbers, booleans or dates. `properties` may be nil.
+    @objc(track:properties:)
+    public static func track(_ name: String, properties: [String: Any]?) { Push.track(name, dictionary: properties ?? [:]) }
+
     // MARK: Tags, groups, language
 
     /// `Push.User.addTags(dictionary:)`: texts, numbers, booleans, lists of texts or dates.

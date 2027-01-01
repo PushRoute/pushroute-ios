@@ -102,6 +102,9 @@ Push.User.joinGroup("offers")
 // What came of it.
 Push.trackOutcome("purchase", value: 19.90, id: order.id)
 
+// What happened, for the journeys.
+Push.track("cart_updated", properties: ["items": 2])
+
 // What was tapped.
 Push.Notifications.onClick { event in
     print(event.messageId, event.buttonId ?? "opened", event.data)

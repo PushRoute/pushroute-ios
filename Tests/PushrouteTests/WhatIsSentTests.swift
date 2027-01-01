@@ -7,11 +7,11 @@ import XCTest
 /// Store label are filled in from it. A field that is added fails here: it goes into the README, the manifest and the
 /// answers for the label first.
 final class WhatIsSentTests: XCTestCase {
-    /// The names in a body, the ones inside an object as `outer.inner`. What the app named (a tag) is `*`.
+    /// The names in a body, the ones inside an object as `outer.inner`. What the app named (a tag, a property of an event) is `*`.
     private func names(_ call: FakeServer.Call) -> [String] {
         call.json.flatMap { key, value -> [String] in
             guard let inner = value as? [String: Any] else { return [key] }
-            return call.line == "PATCH /device/tags" ? ["\(key).*"] : inner.keys.map { "\(key).\($0)" }
+            return ["PATCH /device/tags", "POST /device/events"].contains(call.line) ? ["\(key).*"] : inner.keys.map { "\(key).\($0)" }
         }.sorted()
     }
 
@@ -44,6 +44,7 @@ final class WhatIsSentTests: XCTestCase {
         _ = core.arrivedInBackground(userInfo: ["aps": ["content-available": 1], "push": ["id": "m1", "receipt": true]])
         _ = core.clicked(userInfo: ["push": ["id": "m1"]], button: "yes")
         core.trackOutcome("purchase", value: 9.99, id: "order-1")
+        core.track("cart_updated", properties: ["items": 2])
         core.setGroup("offers", joined: false)
         core.changeTags(remove: ["level"])
         core.logout()
@@ -54,6 +55,7 @@ final class WhatIsSentTests: XCTestCase {
             "DELETE /device/user ",
             "PATCH /device/tags remove",
             "PATCH /device/tags set.*",
+            "POST /device/events id,name,properties.*",
             // The message is the last one opened, which the outcome is credited to.
             "POST /device/outcomes id,message,name,value",
             "POST /messages/*/opened button",

@@ -5,6 +5,13 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 
 ## Unreleased
 
+### Added
+
+- **Events**: `Push.track(_:properties:)` says that something happened in the app, for the journeys of the platform, with up to
+  20 properties. It is kept with no connection and counted on the day it happened, and a retry counts once. An event that the
+  platform refuses, or one too many for the day, is dropped with a warning in the log, and nothing else waits for it.
+  `Push.track(_:dictionary:)` for bridges, and `PRPush track:properties:`.
+
 ## 0.5.0 - 2026-12-29
 
 From 0.4.0, change the version of the package. The calls are the same, and what the phone keeps is still good.

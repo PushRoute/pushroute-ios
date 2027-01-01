@@ -491,6 +491,25 @@ final class RealServerTests: XCTestCase {
         XCTAssertEqual(who?.first?["device"] as? String, phone.id)
     }
 
+    func testEventsAreCounted() async throws {
+        let phone = phone()
+        let core = await phone.launch()
+        await assertSynced(core)
+        // One with events off answers as to a call that never was, and then the SDK loses them and nothing else.
+        core.track("not_declared", properties: [:])
+        core.trackOutcome("signup", value: nil, id: nil)
+        await assertSynced(core)
+        guard try await backend.declare(events: ["cart_updated"]) else { throw XCTSkip("the server does not take events yet") }
+        core.track("cart_updated", properties: ["items": 2, "gift": true, "plan": "pro"])
+        core.track("cart_updated", properties: [:])
+        await assertSynced(core)
+        // The days of the platform are of UTC.
+        let day = DateFormatter()
+        (day.locale, day.timeZone, day.dateFormat) = (Locale(identifier: "en_US_POSIX"), TimeZone(secondsFromGMT: 0), "yyyy-MM-dd")
+        let stats = try await backend.api("GET", "/stats?from=\(day.string(from: Date() - 86_400))&to=\(day.string(from: Date()))")
+        XCTAssertEqual((stats["events"] as? [String: Int])?["cart_updated"], 2, "\(stats)")
+    }
+
     // MARK: Losing things
 
     func testADeviceTheServerLostRegistersAgainWithEverything() async throws {
@@ -651,6 +670,7 @@ private final class Backend: @unchecked Sendable {
 
     let url: URL
     private(set) var app = "", publicKey = "", serverKey = ""
+    private var person = ""
     private var loginKey = P256.Signing.PrivateKey()
 
     var loginKeyPEM: String { loginKey.pemRepresentation }
@@ -670,13 +690,23 @@ private final class Backend: @unchecked Sendable {
     /// are declared. A person and a team of this run alone: a team has room for 20 apps.
     private func makeApp() async throws {
         let session = try await json("POST", "/console/v1/session", ["credential": "dev:sdk-ios-\(UUID().uuidString.lowercased())@example.com"])
-        let person = session["token"] as? String ?? ""
+        person = session["token"] as? String ?? ""
         let team = try await json("POST", "/console/v1/teams", ["name": "iOS SDK tests"], key: person)["id"] as? String
         let id = "sdk-ios-" + UUID().uuidString.prefix(8).lowercased()
         let keys = try await json("POST", "/console/v1/teams/\(team ?? "")/apps", ["id": id, "name": "iOS SDK tests"], key: person)
         _ = try await json("PATCH", "/console/v1/apps/\(id)", ["receiptPercent": 100, "outcomes": ["purchase", "signup"]], key: person)
         (app, publicKey, serverKey) = (id, keys["publicKey"] as? String ?? "", keys["serverKey"] as? String ?? "")
+        if serverKey.isEmpty {
+            // A later server gives none with the app: it is asked for apart.
+            serverKey = try await json("POST", "/console/v1/apps/\(id)/keys", ["name": "Tests", "role": "fullAccess", "reason": "The tests of the SDK"], key: person)["secret"] as? String ?? ""
+        }
         loginKey = try P256.Signing.PrivateKey(pemRepresentation: keys["loginKey"] as? String ?? "")
+    }
+
+    /// False from a server that has no events, or has them off.
+    func declare(events: [String]) async throws -> Bool {
+        let answer = try await call("PATCH", "/console/v1/apps/\(app)", ["events": events], key: person)
+        return (200..<300).contains(answer.status)
     }
 
     /// The JWT of the README, signed with ES256.

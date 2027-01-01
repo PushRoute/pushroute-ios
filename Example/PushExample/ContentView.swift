@@ -40,6 +40,10 @@ struct ContentView: View {
                     Button("Purchase of 9.99") { Push.trackOutcome("purchase", value: 9.99, id: UUID().uuidString) }
                     Button("Signup") { Push.trackOutcome("signup") }
                 }
+                Section("Events") {
+                    // For the journeys of the platform, once its name is declared there.
+                    Button("The cart changed") { Push.track("cart_updated", properties: ["items": 2, "gift": true]) }
+                }
                 Section("Messages inside the app") {
                     // One that waits for the event "cart" shows now. The ones for "the app opens" need no code.
                     Button("Event: cart") { Push.InApp.trigger("cart") }
