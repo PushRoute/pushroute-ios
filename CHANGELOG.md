@@ -5,8 +5,6 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 
 ## Unreleased
 
-## 0.6.0 - 2026-12-31
-
 ### Added
 
 - **Widgets and controls that the backend has drawn again**: the SDK tells the platform which there are, and draws them again when a message says
@@ -50,6 +48,15 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 - `Push.eraseData()` also deletes the pictures of messages inside the app that the phone kept, as on Android.
 - A file that is not a picture is no longer kept as the picture of a message inside the app. The message was shown
   without one for up to 30 days, even after the address had a good one.
+
+## 0.6.0 - 2027-01-01
+
+### Added
+
+- **Events**: `Push.track(_:properties:)` says that something happened in the app, for the journeys of the platform, with up to
+  20 properties. It is kept with no connection and counted on the day it happened, and a retry counts once. An event that the
+  platform refuses, or one too many for the day, is dropped with a warning in the log, and nothing else waits for it.
+  `Push.track(_:dictionary:)` for bridges, and `PRPush track:properties:`.
 
 ## 0.5.0 - 2026-12-29
 

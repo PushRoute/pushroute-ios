@@ -1,7 +1,7 @@
 # Example app
 
 A SwiftUI app that uses every part of the SDK: permission, the person's switch, groups, tags, login, erasing,
-taps, replies, links, outcomes, messages inside the app and notifications in the foreground. It has no Live Activity,
+taps, replies, links, outcomes, events, messages inside the app and notifications in the foreground. It has no Live Activity,
 which needs a widget. `PushExample/ObjectiveC.m` makes the same calls from Objective-C, as an app written in it or the
 native side of a React Native or Flutter bridge would. It needs iOS 17, since its screen reads `Push.observable`.
 

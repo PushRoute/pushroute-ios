@@ -1,6 +1,6 @@
 # A carousel, and messages of a chat
 
-New in 0.6.0: the public types `PushPicture`, `PushConversation` and `PushNotificationContentExtension`.
+New in 0.7.0: the public types `PushPicture`, `PushConversation` and `PushNotificationContentExtension`.
 
 ## What comes
 

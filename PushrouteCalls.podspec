@@ -2,7 +2,7 @@
 Pod::Spec.new do |s|
   s.name = 'PushrouteCalls'
   # The same as the one of Pushroute.podspec: a test looks at it.
-  s.version = '0.6.0'
+  s.version = '0.7.0'
   s.summary = 'Incoming calls of the Pushroute push platform, with PushKit and CallKit.'
   s.description = <<~TEXT
     The app's backend makes the phone ring with the call screen of iOS, also with the app closed. Shows every call that

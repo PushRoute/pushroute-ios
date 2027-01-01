@@ -293,6 +293,176 @@ final class OutcomeTests: XCTestCase {
     }
 }
 
+final class EventTests: XCTestCase {
+    private func events(_ world: World) -> [NSDictionary] { world.server.bodies("POST /device/events") }
+
+    func testAnEventCarriesItsPropertiesAndAnIdOfItsOwn() async {
+        let world = World()
+        let core = await world.launch()
+        core.clicked(userInfo: push("m1"), button: nil)
+        core.track("signup", properties: [:])
+        core.track("cart_updated", properties: ["items": 2, "gift": true, "plan": "pro/año", "total": 9.5])
+        await core.waitUntilIdle()
+        let sent = events(world)
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(Set(sent[0].allKeys as! [String]), ["name", "id"])
+        XCTAssertEqual(sent[0]["name"] as? String, "signup")
+        XCTAssertEqual(Set(sent[1].allKeys as! [String]), ["name", "id", "properties"])
+        XCTAssertEqual(sent[1]["properties"] as? NSDictionary, ["items": 2, "gift": true, "plan": "pro/año", "total": 9.5])
+        XCTAssertNotEqual(sent[0]["id"] as? String, sent[1]["id"] as? String)
+        XCTAssertTrue(world.server.calls.filter { $0.line == "POST /device/events" }.allSatisfy { $0.headers["X-Ago"] == nil }, "just now")
+    }
+
+    func testOfflineItWaitsOverALaunchAndSaysHowLongAgoItHappened() async {
+        let world = World()
+        let core = await world.launch()
+        world.server.offline = true
+        core.track("first", properties: ["n": 1])
+        core.setGroup("offers", joined: true)
+        core.track("second", properties: [:])
+        await core.waitUntilIdle()
+        world.clock.advance(2 * 86_400)
+        world.server.offline = false
+        world.server.clearCalls()
+        let next = await world.launch()
+        XCTAssertEqual(world.server.lines.filter { $0 != "PUT /device" }, [
+            "POST /device/events", "PUT /device/groups/offers", "POST /device/events",
+        ], "in the order they were made")
+        XCTAssertEqual(events(world).compactMap { $0["name"] as? String }, ["first", "second"])
+        XCTAssertEqual(events(world)[0]["properties"] as? NSDictionary, ["n": 1])
+        XCTAssertEqual(world.server.calls.filter { $0.line == "POST /device/events" }.map { $0.headers["X-Ago"] }, ["172800", "172800"])
+        XCTAssertFalse(next.state.hasPendingChanges)
+    }
+
+    func testOneWhoseAnswerIsLostGoesAgainWithTheSameId() async {
+        let world = World()
+        let core = await world.launch()
+        world.server.answer("POST /device/events", with: 503)
+        core.track("cart_updated", properties: ["items": 2])
+        await core.waitUntilIdle()
+        await sync(core)
+        let sent = events(world)
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent[0], sent[1])
+        XCTAssertEqual((sent[0]["id"] as? String)?.count, 36)
+    }
+
+    /// The device said all the events of its day, and is refused until it ends.
+    func testOneTooManyIsLeftOutAndTheNextOutcomeStillLeaves() async {
+        let world = World()
+        world.server.sendsCodes = true
+        let core = await world.launch()
+        let seen = Refusals()
+        core.onRefusal { seen.add($0) }
+        world.server.clearCalls()
+        world.server.answer("POST /device/events", .init(
+            body: Data(#"{"code": "slow_down", "detail": "this device said all the events of its day"}"#.utf8), status: 429, retryAfter: "300"))
+        core.track("one_too_many", properties: [:])
+        core.trackOutcome("purchase", value: 3, id: nil)
+        core.changeTags(set: ["plan": "pro"])
+        await core.waitUntilIdle()
+        XCTAssertEqual(world.server.lines, ["POST /device/events", "POST /device/outcomes", "PATCH /device/tags"], "once, and nothing waits for it")
+        XCTAssertFalse(core.state.hasPendingChanges)
+        XCTAssertEqual(seen.all, [])
+        XCTAssertTrue(world.logs.lines.contains { $0.0 == .warning && $0.1.contains("an event") && $0.1.contains("429 slow_down") })
+
+        // The same number from a machine in between, or to another call, is to wait as always.
+        world.server.clearCalls()
+        world.server.answer("POST /device/events", .init(body: Data("<html>".utf8), status: 429, retryAfter: "60"))
+        core.track("kept", properties: [:])
+        core.trackOutcome("purchase", value: 3, id: nil)
+        await core.waitUntilIdle()
+        XCTAssertEqual(world.server.lines, ["POST /device/events"])
+        XCTAssertTrue(core.state.hasPendingChanges)
+    }
+
+    func testARefusedOneIsDroppedAndTheRestGoesOn() async {
+        let world = World()
+        world.server.sendsCodes = true
+        let core = await world.launch()
+        world.server.answer("POST /device/events", with: 400, code: "unknown_event")
+        core.track("not_declared", properties: [:])
+        core.setGroup("offers", joined: true)
+        await core.waitUntilIdle()
+        XCTAssertFalse(core.state.hasPendingChanges)
+        XCTAssertEqual(core.state.groups, ["offers"])
+        XCTAssertTrue(world.logs.lines.contains { $0.0 == .warning && $0.1.contains("an event") && $0.1.contains("400 unknown_event") })
+    }
+
+    /// From before the events, or with them off: `404 not_found`, or 404 alone from one with no codes.
+    func testAServerWithoutEventsLosesThemAndNothingElse() async {
+        for sendsCodes in [true, false] {
+            let world = World()
+            (world.server.sendsCodes, world.server.knowsEvents) = (sendsCodes, false)
+            let core = await world.launch()
+            world.server.clearCalls()
+            core.track("cart_updated", properties: [:])
+            core.setGroup("offers", joined: true)
+            await core.waitUntilIdle()
+            XCTAssertEqual(world.server.lines, ["POST /device/events", "PUT /device/groups/offers"])
+            XCTAssertFalse(core.state.hasPendingChanges)
+        }
+    }
+
+    func testADeviceTheServerLostKeepsItsEvents() async {
+        let world = World()
+        world.server.sendsCodes = true
+        let core = await world.launch()
+        world.server.forgetEverything()
+        world.server.clearCalls()
+        core.track("cart_updated", properties: [:])
+        await core.waitUntilIdle()
+        XCTAssertEqual(world.server.lines, ["POST /device/events", "PUT /device", "POST /device/events"])
+        XCTAssertEqual(events(world)[0], events(world)[1])
+    }
+
+    func testWhatTheServerWouldRefuseIsNotQueued() async {
+        let world = World()
+        let core = await world.launch()
+        for name in ["", "two words", "ñ", "push.opened", String(repeating: "x", count: 65)] { core.track(name, properties: [:]) }
+        let many = Dictionary(uniqueKeysWithValues: (0...20).map { ("p\($0)", PushTagValue.number(Double($0))) })
+        let heavy = Dictionary(uniqueKeysWithValues: (0..<9).map { ("p\($0)", PushTagValue.string(String(repeating: "x", count: 256))) })
+        for properties in [many, heavy, ["a b": 1], ["a": ["list"]], ["a": .number(.nan)], ["a": .string(String(repeating: "x", count: 257))]] {
+            core.track("x", properties: properties)
+        }
+        core.track("x", dictionary: ["a": ["deep": 1]])
+        await core.waitUntilIdle()
+        XCTAssertEqual(events(world), [])
+        XCTAssertEqual(world.logs.lines.filter { $0.0 == .warning && $0.1.hasPrefix("event ignored") }.count, 12)
+
+        core.track("x", dictionary: ["a": NSNumber(value: true), "b": 2, "c": NSNull(), "d": "text"])
+        await core.waitUntilIdle()
+        XCTAssertEqual(events(world).map { $0["properties"] as? NSDictionary }, [["a": true, "b": 2, "d": "text"]])
+    }
+
+    /// An app may say events all day long with no connection: openings and outcomes keep their place.
+    func testTheyDoNotPileUpForEverNorTakeThePlaceOfAnOutcome() async {
+        let world = World()
+        let core = await world.launch()
+        world.server.offline = true
+        core.trackOutcome("purchase", value: 3, id: "o1")
+        for index in 0..<510 { core.track("x", properties: ["n": .number(Double(index))]) }
+        await core.waitUntilIdle()
+        world.server.offline = false
+        await sync(core)
+        XCTAssertEqual(world.server.bodies("POST /device/outcomes").compactMap { $0["id"] as? String }.last, "o1")
+        let kept = events(world).compactMap { ($0["properties"] as? [String: Any])?["n"] as? Int }
+        XCTAssertEqual(kept, Array(10..<510))
+    }
+
+    func testAnErasedInstallationStaysSilent() async throws {
+        let world = World()
+        let core = await world.launch()
+        core.track("before", properties: [:])
+        await core.waitUntilIdle()
+        try await core.erase()
+        world.server.clearCalls()
+        core.track("after", properties: [:])
+        await core.waitUntilIdle()
+        XCTAssertEqual(world.server.calls.count, 0)
+    }
+}
+
 final class OpeningTests: XCTestCase {
     private let buttons: [String: Any] = ["url": "myapp://page", "buttons": [
         ["id": "see", "text": "See", "url": "myapp://see"], ["id": "later", "text": "Later"],
@@ -463,7 +633,8 @@ final class OddPayloadTests: XCTestCase {
         XCTAssertEqual(read.nextId, 3)
 
         var mine = Persisted()
-        mine.queue = [.init(id: 1, change: .opened("m", button: "b")), .init(id: 2, change: .outcome(.init(name: "n", value: 1, message: "m", id: "i")))]
+        mine.queue = [.init(id: 1, change: .opened("m", button: "b")), .init(id: 2, change: .outcome(.init(name: "n", value: 1, message: "m", id: "i"))),
+                      .init(id: 3, change: .track(.init(name: "n", properties: ["a": 1, "b": true], id: "i")))]
         mine.lastOpened = .init(message: "m", at: 5)
         XCTAssertEqual(try JSONDecoder().decode(Persisted.self, from: JSONEncoder().encode(mine)), mine)
     }

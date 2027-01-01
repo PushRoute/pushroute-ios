@@ -56,7 +56,7 @@ and add the library `Pushroute` to the app target and to the notification servic
 a `Package.swift`:
 
 ```swift
-dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.6.0")],
+dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.7.0")],
 targets: [.target(name: "App", dependencies: [.product(name: "Pushroute", package: "pushroute-ios")])]
 ```
 
@@ -242,7 +242,7 @@ iOS shows its question once. After a no, `requestPermission()` answers false wit
 settings are the only way left: `openSettings()` opens the app's notification settings (from iOS 16; before, the app's
 settings), and answers false when they could not be opened. Call it when the person asks for it, as from a button.
 
-**Critical alerts** sound with the phone in silence and in any Focus: for health, safety and emergencies. From 0.6.0 on,
+**Critical alerts** sound with the phone in silence and in any Focus: for health, safety and emergencies. From 0.7.0 on,
 `requestPermission(critical: true)` asks for them. It takes two things more:
 
 1. The entitlement `com.apple.developer.usernotifications.critical-alerts`, which Apple gives on request for each app. Without it
@@ -576,6 +576,32 @@ and nothing is told to the app.
 - An outcome the server refuses is dropped with a warning in the log. It does not reach `Push.onChangeRefused`.
 - Do not put anything personal in `name` or `id`.
 
+### Events
+
+Something that happened in the app, with its details, for the journeys of the platform: an event may start one, or be what it
+waits for.
+
+```swift
+Push.track("cart_updated")
+Push.track("cart_updated", properties: ["items": 2, "gift": true, "plan": "pro"])
+```
+
+**Declare the names first**, in the console of the platform, in Events. One that is not declared is refused, and dropped here with
+a warning in the log: `400 unknown_event`.
+
+- `name`, and the name of each property: 1 to 64 of `A-Z a-z 0-9 _ -`. Up to 20 properties, each a text of up to 256
+  characters, a number or a boolean, and 2 KB in all. An event outside the limits is ignored, with a warning in the log.
+- Offline it waits on the device, in order with every other change, and says how long ago it happened. Up to 500 events
+  wait, apart from the openings and outcomes; past that the oldest are dropped. Each has an id made by the SDK, so a retry
+  never counts twice.
+- A device may say some 500 events in a day (UTC). Past them the platform answers `429 slow_down`: that event is dropped,
+  and nothing else waits for it.
+- A platform without events, or with them turned off, takes none: they are dropped, and the rest goes on.
+- It is for what people do, and not for each screen or each tap. To count something and credit it to the notification that led to
+  it, use an [outcome](#outcomes).
+- After `Push.eraseData()` events are not counted until the app asks for something again, as outcomes.
+- Do not put anything personal in them.
+
 ### Messages inside the app
 
 Banners, cards and full screens that are written in the console of the platform, for who is using the app, also without
@@ -627,8 +653,8 @@ and `initialize` is called, and keeps until then what it needs for that. **A ser
 erase that device from your backend.
 
 Afterwards the SDK sends nothing else until the app asks for something again: a tag, a group, a login, `optIn()` or
-`requestPermission()`. That registers a new device. Leaving a group, removing a tag, `logout()`, `optOut()` and outcomes
-do not. Do not make such calls at launch for a person who erased their data.
+`requestPermission()`. That registers a new device. Leaving a group, removing a tag, `logout()`, `optOut()`, outcomes
+and events do not. Do not make such calls at launch for a person who erased their data.
 
 ### The log
 
@@ -675,6 +701,7 @@ Push.synced(timeout: 30) { done in print(done) }
 Push.testDeviceCode { code, error in print(code?.dictionary ?? [:], error?.localizedDescription ?? "") }
 
 Push.User.addTags(dictionary: ["plan": "pro", "level": 3, "beta": true])   // a value of another kind is ignored
+Push.track("cart_updated", dictionary: ["items": 2, "gift": true])          // with a value of another kind, the event is
 let fields: [String: Any] = Push.state.dictionary
 Push.Notifications.onClick { event in sendToJavaScript(event.dictionary) }
 Push.onChangeRefused { refusal in sendToJavaScript(refusal.dictionary) }  // refusal["change"]["type"]: "joinGroup"...
@@ -690,6 +717,7 @@ build for development), 2 (not registered), 3 (too many requests, with `retryAft
 [PRPush initializeWithAppId:@"my-app" appKey:@"pk_..." baseURL:[NSURL URLWithString:@"https://api.pushroute.dev"]
                     options:@{@"opensLinks": @YES}];   // and keychainAccessGroup, tokenRequest: @"onceAllowed"
 [PRPush addTags:@{@"plan": @"pro", @"level": @3}];
+[PRPush track:@"cart_updated" properties:@{@"items": @2}];   // properties may be nil
 [PRPush onClick:^(NSDictionary *event) { NSLog(@"%@", event[@"messageId"]); }];
 [PRPush requestPermissionProvisional:NO completion:^(BOOL granted) {}];
 [PRPush openSettingsWithCompletion:^(BOOL opened) {}];
@@ -858,7 +886,7 @@ language and the platform needs no translations: `titleKey`, `bodyKey` and `subt
 `"titleKey": "order_title", "titleArgs": ["7"]` with `"order_title" = "Your order %@ is on its way";` shows "Your order 7 is on
 its way". The system does it, so it works with any version of the SDK. The values are texts: use `%@`, or `%1$@` and `%2$@`.
 
-If the app does not have the text, the system shows the key. From 0.6.0 on, [the service extension](#the-service-extension) puts there the
+If the app does not have the text, the system shows the key. From 0.7.0 on, [the service extension](#the-service-extension) puts there the
 one in `content`, so an app of last year shows a sentence and not `order_title`.
 
 ### Pictures, videos and sounds
@@ -887,7 +915,7 @@ also called when the system's time has run out.
 
 ### A carousel of pictures
 
-From 0.6.0 on, a message with `carousel` shows 2 to 5 pictures that the person swipes through once they hold the notification
+From 0.7.0 on, a message with `carousel` shows 2 to 5 pictures that the person swipes through once they hold the notification
 down. Each has its title and its link: a tap opens the one they see, and `event.picture` says which it was. iOS draws it with
 an extension of its own, next to the service extension:
 
@@ -926,7 +954,7 @@ final class NotificationViewController: PushNotificationContentExtension {}
 
 ### Messages of a chat
 
-From 0.6.0 on, a message with `conversation` shows the name and the photo of who writes in the place of the title and the icon, and a
+From 0.7.0 on, a message with `conversation` shows the name and the photo of who writes in the place of the title and the icon, and a
 Focus may let that person through. The service extension does it. The app needs the capability Communication Notifications, and
 `INSendMessageIntent` in the list `NSUserActivityTypes` of its `Info.plist`; without them the notification shows its title and body.
 
@@ -961,7 +989,7 @@ and no contacts.
 |---|---|
 | A random device id made by the SDK, and a random secret that proves later calls come from the same installation (the platform keeps only its hash) | Every call, and never to another address: a redirection is not followed |
 | The app's public key | Every call |
-| The name and the version of the SDK, as `pushroute-ios/0.6.0` | Every call |
+| The name and the version of the SDK, as `pushroute-ios/0.7.0` | Every call |
 | That it is iOS, the push token Apple gives the app, and whether the build is a development one | Registration |
 | The language (the system's first preferred language, or the one the app set) | Registration |
 | The time zone the phone is set to, as `America/Sao_Paulo`. It is a setting and not a place: the location is never read | Registration, and again when it changes |
@@ -972,7 +1000,8 @@ and no contacts.
 | That a message arrived, when the platform asks this device to confirm it | On arrival |
 | That a notification was opened, and the id of the button pressed | On the tap. Not when it is swiped away, nor when the app is opened from its icon |
 | An outcome: its name, its value and its id, as the app gives them (or a random id), and the id of the message it is credited to | When the app calls `trackOutcome` |
-| How many seconds ago an opening, an outcome or what happened with a message inside the app was, measured by the phone since then, not its date and time | When one waited for a connection |
+| An event: its name and its properties, as the app gives them, and a random id | When the app calls `track` |
+| How many seconds ago an opening, an outcome, an event or what happened with a message inside the app was, measured by the phone since then, not its date and time | When one waited for a connection |
 | That a message inside the app was shown or closed, and the id of the button pressed | Once for each |
 | That this device asks for a code for a test device, and nothing more | When the app calls `Push.testDeviceCode()`, only in a build for development |
 | The token that starts Live Activities of each type, with whether the system can follow channels (iOS 18 or later); the token of each activity, its id, and that it is over | When the system gives them, only for the types the app follows |
@@ -1022,12 +1051,12 @@ It declares:
 |---|---|---|
 | Identifiers, Device ID | The device id the SDK makes, and the push token | App functionality |
 | Identifiers, User ID | The user id, if you use `Push.login` | App functionality |
-| Usage Data, Product Interaction | Arrivals, openings and outcomes | Analytics |
+| Usage Data, Product Interaction | Arrivals, openings, outcomes and events | Analytics |
 | Other Data | The settings a message needs: language, time zone, version of the app, whether notifications are allowed | App functionality |
 
 The time zone is not Location: it is a setting of the phone, as the language is, and says neither where it is nor in which
 country. "Other Data" is declared since 0.3.0, also for what was sent before it. The labels in App Store Connect are yours to
-fill in. Add what your app puts in tags, and "Purchases" if your outcomes tell them.
+fill in. Add what your app puts in tags and in the properties of events, and "Purchases" if your outcomes or events tell them.
 
 The table is checked against the code: `WhatIsSentTests` lists every field and header the SDK's own calls send, and a field
 added to the SDK fails it until this section, the manifest and these answers say it too. Read this section again before
@@ -1047,7 +1076,7 @@ The same calls do the same on both, but for this:
 | A refused login | Shows as the user, with `.needsProof` | Shows as nobody, with `REFUSED` |
 | A reply before there is a handler | Waits as long as the process lives | Waits for a week, encrypted, also if the process ends |
 | Silent messages | To `onSilent`, without `collapseId` | To `addSilentListener` |
-| Live activities | `Push.LiveActivities`, or `Push.Activities`; a widget of the app draws them | `Push.Activities`, from 0.6.0 on; the SDK draws them, or the app with `setDrawer` |
+| Live activities | `Push.LiveActivities`, or `Push.Activities`; a widget of the app draws them | `Push.Activities`, from 0.7.0 on; the SDK draws them, or the app with `setDrawer` |
 | Widgets drawn again | The app adds `.pushHandler` to them; before iOS 26 the message wakes the app | The message wakes the app: nothing to add |
 | Incoming calls | `PushrouteCalls`, with the screen of CallKit; the SDK asks the platform whether a call is over | `pushroute-calls`, with the call notification of the system; a push says that a call is over |
 | A carousel | An extension of the app shows it, from the SDK | The SDK shows it: nothing to add |
@@ -1069,12 +1098,18 @@ And a message says some things that only one of them can do. What does nothing i
 
 ## From an earlier version
 
-### 0.6.0
+### 0.7.0
 
-The calls of 0.5.0 are the same. New: [incoming calls](#incoming-calls) in a product of its own, [a carousel of pictures](#a-carousel-of-pictures), [who writes](#messages-of-a-chat) in a message of a chat, `requestPermission(critical:)`, for
+The calls of 0.6.0 are the same. New: [incoming calls](#incoming-calls) in a product of its own, [a carousel of pictures](#a-carousel-of-pictures), [who writes](#messages-of-a-chat) in a message of a chat, `requestPermission(critical:)`, for
 [critical alerts](#the-permission-and-the-persons-switch), and the service extension shows the text of the message when the app does not
 have the one that it names. The backend may also have [the widgets](#widgets-and-controls) drawn again. See [Texts that the app has](#texts-that-the-app-has). `PushMessage` says the texts of the message, its sound, its
-number and what it replaces, and Objective-C can ask for [the code of a test device](#the-code-of-a-test-device).
+number and what it replaces, and Objective-C can ask for [the code of a test device](#the-code-of-a-test-device). What 0.6.0 kept
+on the phone is still good, and so are the events that wait.
+
+### 0.6.0
+
+Change the version of the package: the calls of 0.5.0 are the same, and what it kept on the phone is still good. New: `Push.track`, for the
+events of the app. Every change is in [CHANGELOG.md](../CHANGELOG.md).
 
 ### 0.5.0
 

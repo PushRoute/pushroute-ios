@@ -38,7 +38,7 @@ audience targeting and outcome tracking.
 In Xcode, **File > Add Package Dependencies** and enter `https://github.com/PushRoute/pushroute-ios.git`. Or in `Package.swift`:
 
 ```swift
-dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.6.0")],
+dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.7.0")],
 targets: [.target(name: "App", dependencies: [.product(name: "Pushroute", package: "pushroute-ios")])]
 ```
 
@@ -101,6 +101,9 @@ Push.User.joinGroup("offers")
 
 // What came of it.
 Push.trackOutcome("purchase", value: 19.90, id: order.id)
+
+// What happened, for the journeys.
+Push.track("cart_updated", properties: ["items": 2])
 
 // What was tapped.
 Push.Notifications.onClick { event in

@@ -26,7 +26,7 @@ struct URLSessionTransport: PushTransport {
     static let maxAnswer = 1 << 20
     var session = Self.session
     /// The version of the SDK, which goes in every call. The podspec says the same: a test looks at it.
-    static let version = "0.6.0"
+    static let version = "0.7.0"
     /// The system's own says the name of the app and the version of the system.
     static let userAgent = "pushroute-ios/\(version)"
 
@@ -86,6 +86,9 @@ struct ServerRefusal: Error, Equatable {
 
     /// The sender asks for less: a 429, or a server in trouble that says for how long.
     var slowsDown: Bool { status == 429 || (status == 503 && retryAfter != nil) }
+
+    /// The platform's own word that something was said too many times, and not that of a machine in between.
+    var isOverTheLimit: Bool { status == 429 && code == "slow_down" }
 
     /// The field it does not take may be one of a later server, or a value that is not on its list.
     var refusesAField: Bool { status == 400 && (code == nil || code == Self.invalid) }
