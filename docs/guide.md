@@ -934,7 +934,7 @@ Focus may let that person through. The service extension does it. The app needs 
 
 | | Today | Limit, checked on each change |
 |---|---|---|
-| Code and data, for iPhones, in Release | 1.29 MB | 1.56 MB |
+| Code and data, for iPhones, in Release | 1.42 MB | 1.56 MB |
 
 As `xcrun size` counts it, before the app's own linking strips what it does not use; plus the privacy manifest. The SDK
 depends on nothing else. `scripts/sizes.sh` checks it; a change over the limit says so in its pull request and moves it
