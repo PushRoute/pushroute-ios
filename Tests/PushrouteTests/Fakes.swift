@@ -41,6 +41,7 @@ final class FakeServer: PushTransport, @unchecked Sendable {
     private var _events: [String] = []
     private var _sendsCodes = false
     private var _knowsOutcomes = true
+    private var _knowsEvents = true
     private var _knowsTimezones = true
     private var _raw: [(String, HTTPAnswer)] = []
     private var _retryAfter: String?
@@ -69,6 +70,11 @@ final class FakeServer: PushTransport, @unchecked Sendable {
         get { lock.guarded { _knowsOutcomes } }
         set { lock.guarded { _knowsOutcomes = newValue } }
     }
+    /// Off, as a server from before the events, or with them off: it answers as to a call that never was.
+    var knowsEvents: Bool {
+        get { lock.guarded { _knowsEvents } }
+        set { lock.guarded { _knowsEvents = newValue } }
+    }
     private var _inApp: [String: Any]?
     /// What it answers to `GET in-app`. Nil: a server from before the messages inside the app.
     var inApp: [String: Any]? {
@@ -81,6 +87,8 @@ final class FakeServer: PushTransport, @unchecked Sendable {
     /// A Live Activity that the backend made, as the server answers it. Nil: there is none.
     func setActivity(_ id: String, _ answer: String?) { lock.guarded { _activities[id] = answer } }
     func accept(proof: String) { lock.guarded { _ = _proofs.insert(proof) } }
+    /// It knows this one from before.
+    func adopt(_ one: Installation, user: String?) { lock.guarded { _devices[one.deviceId] = Device(secret: one.secret, user: user) } }
     func forgetEverything() { lock.guarded { _devices = [:] } }
     func clearCalls() { lock.guarded { _calls = [] } }
     func change(_ id: String, _ edit: (inout Device) -> Void) { lock.guarded { edit(&_devices[id]!) } }
@@ -163,6 +171,11 @@ final class FakeServer: PushTransport, @unchecked Sendable {
             return (Data(#"{"code": "ABCDEFGHJK", "expiresAt": 1800000600}"#.utf8), 201)
         case ("POST", "device", 2) where rest[1] == "outcomes" && _knowsOutcomes:
             guard call.json["name"] is String, Set(call.json.keys).isSubset(of: ["name", "value", "message", "id"]) else {
+                return refuse(400, "not the JSON this call takes", "invalid")
+            }
+            return (Data(), 204)
+        case ("POST", "device", 2) where rest[1] == "events" && _knowsEvents:
+            guard call.json["name"] is String, Set(call.json.keys).isSubset(of: ["name", "properties", "id"]) else {
                 return refuse(400, "not the JSON this call takes", "invalid")
             }
             return (Data(), 204)
