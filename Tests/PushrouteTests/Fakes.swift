@@ -39,6 +39,7 @@ final class FakeServer: PushTransport, @unchecked Sendable {
     private var _events: [String] = []
     private var _sendsCodes = false
     private var _knowsOutcomes = true
+    private var _knowsEvents = true
     private var _knowsTimezones = true
     private var _raw: [(String, HTTPAnswer)] = []
     private var _retryAfter: String?
@@ -64,6 +65,11 @@ final class FakeServer: PushTransport, @unchecked Sendable {
     var knowsOutcomes: Bool {
         get { lock.guarded { _knowsOutcomes } }
         set { lock.guarded { _knowsOutcomes = newValue } }
+    }
+    /// Off, as a server from before the events, or with them off: it answers as to a call that never was.
+    var knowsEvents: Bool {
+        get { lock.guarded { _knowsEvents } }
+        set { lock.guarded { _knowsEvents = newValue } }
     }
     private var _inApp: [String: Any]?
     /// What it answers to `GET in-app`. Nil: a server from before the messages inside the app.
@@ -159,6 +165,11 @@ final class FakeServer: PushTransport, @unchecked Sendable {
             return (Data(#"{"code": "ABCDEFGHJK", "expiresAt": 1800000600}"#.utf8), 201)
         case ("POST", "device", 2) where rest[1] == "outcomes" && _knowsOutcomes:
             guard call.json["name"] is String, Set(call.json.keys).isSubset(of: ["name", "value", "message", "id"]) else {
+                return refuse(400, "not the JSON this call takes", "invalid")
+            }
+            return (Data(), 204)
+        case ("POST", "device", 2) where rest[1] == "events" && _knowsEvents:
+            guard call.json["name"] is String, Set(call.json.keys).isSubset(of: ["name", "properties", "id"]) else {
                 return refuse(400, "not the JSON this call takes", "invalid")
             }
             return (Data(), 204)

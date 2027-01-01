@@ -12,6 +12,7 @@ enum PendingChange: Codable, Equatable, Sendable {
     case opened(String, button: String? = nil)
     case received(String)
     case outcome(Outcome)
+    case track(Event)
     case inApp(InAppReport)
 
     /// As the server takes it.
@@ -22,6 +23,14 @@ enum PendingChange: Codable, Equatable, Sendable {
         var message: String?
         /// Always there, so one whose answer was lost is sent again and counted once.
         var id: String?
+    }
+
+    /// Something that happened, as `Push.track` was told.
+    struct Event: Codable, Equatable, Sendable {
+        var name: String
+        var properties: [String: PushTagValue]?
+        /// Made here, so one whose answer was lost is sent again and counted once.
+        var id: String
     }
 
     var isUser: Bool {
@@ -50,20 +59,25 @@ enum PendingChange: Codable, Equatable, Sendable {
         return false
     }
 
+    var isTracked: Bool {
+        if case .track = self { return true }
+        return false
+    }
+
     var isInApp: Bool {
         if case .inApp = self { return true }
         return false
     }
 
     /// Something that happened and is only counted: nobody's choice.
-    var isCount: Bool { isEvent || isOutcome || isInApp }
+    var isCount: Bool { isEvent || isOutcome || isTracked || isInApp }
 
     /// Something is asked for, and not only taken away: an installation that was erased starts again with it.
     var givesSomething: Bool {
         switch self {
         case let .tags(set, _): return !set.isEmpty
         case .join, .login: return true
-        case .leave, .logout, .opened, .received, .outcome, .inApp: return false
+        case .leave, .logout, .opened, .received, .outcome, .track, .inApp: return false
         }
     }
 
@@ -78,7 +92,7 @@ enum PendingChange: Codable, Equatable, Sendable {
         case let .tags(set, remove): return Set(set.keys.map(Self.tag) + remove.map(Self.tag))
         case let .join(name), let .leave(name): return [Self.group(name)]
         case .login, .logout: return [Self.user]
-        case .opened, .received, .outcome, .inApp: return []
+        case .opened, .received, .outcome, .track, .inApp: return []
         }
     }
 
@@ -86,7 +100,7 @@ enum PendingChange: Codable, Equatable, Sendable {
     static func tag(_ key: String) -> String { "tag:" + key }
     static func group(_ name: String) -> String { "group:" + name }
 
-    /// Nil for an outcome and a message inside the app, which go only to the log: a new case would break the apps
+    /// Nil for an outcome, an event and a message inside the app, which go only to the log: a new case would break the apps
     /// whose `switch` has every case of today.
     var asRefused: PushRefusal.Change? {
         switch self {
@@ -97,7 +111,7 @@ enum PendingChange: Codable, Equatable, Sendable {
         case .logout: return .logout
         case let .opened(message, _): return .opened(messageId: message)
         case let .received(message): return .received(messageId: message)
-        case .outcome, .inApp: return nil
+        case .outcome, .track, .inApp: return nil
         }
     }
 
@@ -112,6 +126,7 @@ enum PendingChange: Codable, Equatable, Sendable {
         case .opened: return "an opening"
         case .received: return "an arrival"
         case .outcome: return "an outcome"
+        case .track: return "an event"
         case .inApp: return "what happened with a message inside the app"
         }
     }
@@ -123,7 +138,7 @@ struct QueuedChange: Codable, Equatable, Sendable {
     /// When it was made, for those that stop mattering after a while. Nil in notes of an earlier version.
     var at: Double?
     /// When it was made by the clock that only goes forward, and since when that clock counts (the last start of the
-    /// phone): an opening or an outcome says how long ago it happened, which the phone's own time may get wrong.
+    /// phone): an opening, an outcome or an event says how long ago it happened, which the phone's own time may get wrong.
     var uptime: Double?
     var boot: String?
 }
@@ -472,7 +487,7 @@ final class PushCore: @unchecked Sendable {
             case let .leave(group): state.groups.remove(group)
             case let .login(user): (state.userId, state.loginStatus) = (user, .pending)
             case .logout: (state.userId, state.loginStatus) = (nil, .loggedOut)
-            case .opened, .received, .outcome, .inApp: break
+            case .opened, .received, .outcome, .track, .inApp: break
             }
         }
         // It may wait behind the logout of whoever was there before.
@@ -492,12 +507,13 @@ final class PushCore: @unchecked Sendable {
         persisted.nextId += 1
     }
 
-    /// A phone with no connection for weeks must not fill its disk with counts: the oldest goes.
+    /// A phone with no connection for weeks must not fill its disk with counts: the oldest goes. Events, which an app may
+    /// say all day long, have a limit of their own: they never take the place of an opening or an outcome.
     private func appendCountLocked(_ change: PendingChange) {
-        let counts = persisted.queue.filter { $0.change.isCount && $0.id != inFlight }
+        let counts = persisted.queue.filter { $0.change.isCount && $0.change.isTracked == change.isTracked && $0.id != inFlight }
         if counts.count >= Self.maxCounts, let oldest = counts.first {
             persisted.queue.removeAll { $0.id == oldest.id }
-            log.log(.warning, "too many openings and outcomes wait for a connection: the oldest is dropped")
+            log.log(.warning, "too many \(change.isTracked ? "events" : "openings and outcomes") wait for a connection: the oldest is dropped")
         }
         appendLocked(change)
         let clock = environment.uptime()
@@ -961,6 +977,20 @@ final class PushCore: @unchecked Sendable {
             guard !persisted.erased else { return }
             let opened = persisted.lastOpened.flatMap { (0..<86_400).contains(now - $0.at) ? $0.message : nil }
             appendCountLocked(.outcome(.init(name: name, value: value, message: opened, id: id ?? UUID().uuidString)))
+        }
+        kick()
+    }
+
+    /// See `Push.track`.
+    func track(_ name: String, properties: [String: PushTagValue]) {
+        if let problem = PushLimits.problem(event: name, properties: properties) {
+            log.log(.warning, "event ignored: \(problem)")
+            return
+        }
+        update {
+            // Counting is not asking for something: an erased installation stays silent.
+            guard !persisted.erased else { return }
+            appendCountLocked(.track(.init(name: name, properties: properties.isEmpty ? nil : properties, id: UUID().uuidString)))
         }
         kick()
     }
@@ -1568,6 +1598,10 @@ final class PushCore: @unchecked Sendable {
             (method, path) = ("POST", ["device", "outcomes"])
             body = try? JSONEncoder().encode(outcome)
             headers["X-Ago"] = ago(item).map(String.init)
+        case let .track(event):
+            (method, path) = ("POST", ["device", "events"])
+            body = try? JSONEncoder().encode(event)
+            headers["X-Ago"] = ago(item).map(String.init)
         case let .received(message):
             // Too late to say anything about the message.
             if let at = item.at, !(0..<Self.maxReceiptAge).contains(environment.now().timeIntervalSince1970 - at) {
@@ -1596,14 +1630,18 @@ final class PushCore: @unchecked Sendable {
             guard isOurs else { throw Step.replaced }
             // The server may judge otherwise who this device is for.
             if !item.change.isCount { inAppStore.judgedAgain() }
+        // The device said all the events of its day, and is refused until the day ends: to wait for that would hold
+        // everything else too.
+        case let .failure(.refused(refusal)) where item.change.isTracked && refusal.isOverTheLimit:
+            drop(item, refusal)
         case let .failure(failure) where failure.isTransient:
             throw Step(failure)
         case .failure(.offline):
             throw Step.transient
         case let .failure(.refused(refusal)):
             switch (refusal.status, refusal.code) {
-            // A server from before the outcomes: everything behind this one would wait for ever.
-            case (404, nil) where item.change.isOutcome || item.change.isInApp: drop(item, refusal)
+            // A server from before the outcomes or the events: everything behind this one would wait for ever.
+            case (404, nil) where item.change.isOutcome || item.change.isTracked || item.change.isInApp: drop(item, refusal)
             case (404, nil), (_, ServerRefusal.unknownDevice): throw Step.unknownDevice
             case (_, ServerRefusal.badDeviceSecret): throw Step.credentialsRefused(refusal)
             case (_, ServerRefusal.badAppKey), (_, "unknown_app"): throw Step.blocked(refusal)
@@ -1639,7 +1677,7 @@ final class PushCore: @unchecked Sendable {
         case let .leave(group): persisted.groups.remove(group)
         case let .login(user): persisted.user = user
         case .logout: persisted.user = nil
-        case .opened, .received, .outcome, .inApp: break
+        case .opened, .received, .outcome, .track, .inApp: break
         }
     }
 
