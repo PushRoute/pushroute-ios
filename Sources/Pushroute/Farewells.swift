@@ -17,11 +17,11 @@ protocol FarewellStore: Sendable {
     func save(_ waiting: [Farewell]) throws
 }
 
-/// In the keychain, for they have the secret of each device.
+/// In the keychain, for they have the secret of each device. An item for each app: several of one team may share the group.
 struct KeychainFarewellStore: FarewellStore {
     private let item: KeychainSecretStore
 
-    init(accessGroup: String?) { item = KeychainSecretStore(accessGroup: accessGroup, account: "farewells") }
+    init(accessGroup: String?) { item = KeychainSecretStore(accessGroup: accessGroup, account: "farewells." + (Bundle.main.bundleIdentifier ?? "")) }
 
     func load() throws -> [Farewell] { try item.read().flatMap { try? JSONDecoder().decode([Farewell].self, from: $0) } ?? [] }
     func save(_ waiting: [Farewell]) throws { waiting.isEmpty ? try item.delete() : try item.write(JSONEncoder().encode(waiting)) }
@@ -45,6 +45,7 @@ final class Farewells: @unchecked Sendable {
     private var known: [Farewell]?
     private var running: Task<Void, Never>?
     private var timer: Task<Void, Never>?
+    private var whenDue: @Sendable () -> Void = {}
 
     init(environment: PushCore.Environment) { self.environment = environment }
 
@@ -53,6 +54,9 @@ final class Farewells: @unchecked Sendable {
         defer { lock.unlock() }
         return try body()
     }
+
+    /// Whoever knows whether they may be said is told when the time of one comes.
+    func whenDue(_ tell: @escaping @Sendable () -> Void) { locked { whenDue = tell } }
 
     func use(_ store: any FarewellStore) { locked { (self.store, known) = (store, nil) } }
 
@@ -66,7 +70,7 @@ final class Farewells: @unchecked Sendable {
         }
     }
 
-    /// Says those whose time has come, on its own.
+    /// Says those whose time has come, on its own. One that is added meanwhile waits for the next time.
     /// - Parameter current: the device that this phone is, which is never one of them.
     func kick(current: String?) {
         locked {
@@ -74,34 +78,35 @@ final class Farewells: @unchecked Sendable {
             if waiting.contains(where: { $0.installation.deviceId == current }) {
                 try? keepLocked(waiting.filter { $0.installation.deviceId != current })
             }
-            running = Task { await self.run() }
+            let now = Set(waiting.map(\.installation.deviceId))
+            running = Task { await self.run(now) }
         }
     }
 
     func waitUntilIdle() async { while let task = locked({ running }) { await task.value } }
 
-    private func run() async {
-        var said: Set<String> = []
-        while let one = nextOrEnd(but: said) {
-            said.insert(one.deviceId)
+    private func run(_ those: Set<String>) async {
+        var left = those
+        while let one = nextOrEnd(of: left) {
+            left.remove(one.deviceId)
             let answer = await PushServer(installation: one, transport: environment.transport).send("DELETE", ["device"])
             settle(one, answer)
         }
     }
 
-    private func nextOrEnd(but said: Set<String>) -> Installation? {
+    private func nextOrEnd(of left: Set<String>) -> Installation? {
         locked {
             let now = environment.now().timeIntervalSince1970
             let waiting = known ?? []
             // A clock set back does not make the wait longer.
-            let due = waiting.first { !said.contains($0.installation.deviceId) && !(0..<86_400).contains($0.next - now) }
+            let due = waiting.first { left.contains($0.installation.deviceId) && !(0..<86_400).contains($0.next - now) }
             if let due { return due.installation }
             running = nil
             timer?.cancel()
             timer = waiting.map(\.next).min().map { next in
                 Task { [weak self] in
                     try? await Task.sleep(nanoseconds: UInt64(min(max(next - now, 1), 86_400) * 1_000_000_000))
-                    if !Task.isCancelled { self?.kick(current: nil) }
+                    if !Task.isCancelled, let self { self.locked { self.whenDue }() }
                 }
             }
             return nil

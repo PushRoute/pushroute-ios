@@ -1019,6 +1019,81 @@ final class RecoveryTests: XCTestCase {
         XCTAssertEqual(both.second.devices.count, 1)
     }
 
+    /// Two apps of one team with the same keychain group: one item for both, and the notes of each are its own.
+    private func neighbours() -> (first: World, second: World, other: FakeServer) {
+        let (first, second) = (World(), World())
+        second.secrets = first.secrets
+        let both = Both(first.server)
+        (first.transport, second.transport) = (both, both)
+        return (first, second, both.second)
+    }
+
+    private func open(_ world: World, _ app: String) async -> PushCore {
+        let core = world.process()
+        core.configure(PushConfiguration(appId: app, appKey: world.appKey, baseURL: world.baseURL))
+        await core.refresh()
+        await core.waitUntilIdle()
+        await core.farewells.waitUntilIdle()
+        return core
+    }
+
+    func testAnAppNeverErasesTheDeviceOfAnotherAppOfTheSameKeychainGroup() async {
+        let (first, second, other) = neighbours()
+        for _ in 1...3 {
+            _ = await open(first, first.server.app)
+            _ = await open(second, "other")
+        }
+        _ = await open(first, first.server.app)
+        XCTAssertFalse((first.server.lines + other.lines).contains("DELETE /device"))
+        XCTAssertEqual(first.farewells.all + second.farewells.all, [])
+    }
+
+    func testErasingInAnAppLeavesTheOtherOfTheSameKeychainGroupAsItWas() async throws {
+        let (first, second, other) = neighbours()
+        let core = await open(first, first.server.app)
+        let mine = core.state.deviceId!
+        let neighbour = await open(second, "other").state.deviceId!
+
+        // While it runs it still knows its own device.
+        try await core.erase()
+        await core.farewells.waitUntilIdle()
+        XCTAssertNil(first.server.devices[mine])
+        XCTAssertEqual(Array(other.devices.keys), [neighbour])
+        XCTAssertEqual(first.secrets.item?.deviceId, neighbour)
+
+        // And not set up yet, in another launch: what is in the keychain is not its own.
+        _ = await open(first, first.server.app)
+        let next = await open(second, "other").state.deviceId!
+        let late = first.process()
+        try await late.erase()
+        await late.farewells.waitUntilIdle()
+        XCTAssertNotNil(other.devices[next])
+        XCTAssertEqual(first.secrets.item?.deviceId, next)
+        XCTAssertFalse(other.lines.contains("DELETE /device"))
+    }
+
+    func testAWrongAppIdLeavesTheDeviceOfTheFirst() async {
+        let world = World()
+        let both = Both(world.server)
+        world.transport = both
+        await settled(world)
+        let real = world.deviceId
+        // No server has this one.
+        both.second.app = "nobody's"
+        for _ in 1...2 {
+            let core = await open(world, "other")
+            XCTAssertFalse(core.state.isRegistered)
+            XCTAssertEqual(Array(world.server.devices.keys), [real])
+            XCTAssertEqual(world.farewells.all.map(\.installation.deviceId), [real])
+        }
+        // Once the server has it, this phone is of that one and of no other.
+        both.second.app = "other"
+        let core = await open(world, "other")
+        XCTAssertTrue(core.state.isRegistered)
+        XCTAssertTrue(world.server.devices.isEmpty)
+        XCTAssertEqual(world.farewells.all, [])
+    }
+
     func testAnInstallationOfTheVersionBeforeIsRead() throws {
         let old = Data(#"{"deviceId":"d","secret":"s","appId":"a","appKey":"k","baseURL":"https://push.example.test"}"#.utf8)
         let read = try JSONDecoder().decode(Installation.self, from: old)

@@ -144,6 +144,21 @@ final class ConversationTests: XCTestCase {
         try await core.erase()
         XCTAssertEqual(world.system.forgotten, 2)
     }
+
+    func testTheSystemForgetsThemWhenAnotherPersonComesOrTheLoginEnds() async {
+        let world = World()
+        let core = await world.launch()
+        core.login(user: "user-1", proof: "p")
+        XCTAssertEqual(world.system.forgotten, 0, "the same person, who was not logged in yet")
+        core.login(user: "user-1", proof: "p2")
+        XCTAssertEqual(world.system.forgotten, 0)
+        core.login(user: "user-2", proof: "p")
+        XCTAssertEqual(world.system.forgotten, 1)
+        await core.waitUntilIdle()
+        // Another app of the phone has nobody either.
+        core.configure(PushConfiguration(appId: "other", appKey: world.appKey, baseURL: world.baseURL))
+        XCTAssertEqual(world.system.forgotten, 2)
+    }
 }
 
 final class CarouselAndConversationExtensionTests: MediaTestCase {

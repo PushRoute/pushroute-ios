@@ -351,6 +351,7 @@ final class PushCore: @unchecked Sendable {
         inAppStore = InAppStore(storage: environment.inAppStorage, isReadable: readable, now: environment.now)
         persisted = notes.flatMap { try? JSONDecoder().decode(Persisted.self, from: $0) } ?? Persisted()
         published = stateLocked()
+        farewells.whenDue { [weak self] in self?.sayFarewells() }
     }
 
     // MARK: Locking
@@ -373,11 +374,13 @@ final class PushCore: @unchecked Sendable {
         var listeners: [@Sendable (PushState) -> Void] = []
         // Whoever the notes name was there all along.
         let isAnother = state.userId != published.userId && !(wereUnread && !notesUnread && !persisted.erased)
+        let last = published.userId
         if state != published {
             published = state
             listeners = Array(observers.values)
         }
         let personHandler = isAnother ? self.personHandler : nil
+        let someoneLeft = isAnother && last != nil
         let registrationHandler = persisted.registration > before.registration ? self.registrationHandler : nil
         var answered: [CheckedContinuation<Bool, Never>] = []
         let outcome = waiters.isEmpty ? nil : outcomeLocked()
@@ -405,6 +408,8 @@ final class PushCore: @unchecked Sendable {
         // At once, and before the app hears of it: what was theirs is not for who comes next.
         if isAnother {
             inAppStore.use(person: state.userId)
+            // Who wrote to them is theirs.
+            if someoneLeft { environment.system.forgetConversations() }
             personHandler?()
         }
         registrationHandler?()
@@ -422,12 +427,17 @@ final class PushCore: @unchecked Sendable {
             log.log(.warning, "what the last launch kept cannot be read yet: nothing is sent until it is")
             return
         }
-        update {
-            guard notesUnread else { return }
+        let someoneLeft = update { () -> Bool in
+            guard notesUnread else { return false }
             notesUnread = false
-            persisted = joinedLocked(kept, persisted)
+            let early = persisted
+            persisted = kept
+            let last = stateLocked().userId
+            persisted = joinedLocked(kept, early)
             environment.storage.save(try? JSONEncoder().encode(persisted))
+            return last != nil && last != stateLocked().userId
         }
+        if someoneLeft { environment.system.forgetConversations() }
         inAppStore.readLeft(person: state.userId)
         log.log(.info, "the phone was unlocked: what the last launch kept is read")
     }
@@ -451,7 +461,11 @@ final class PushCore: @unchecked Sendable {
 
     private func joinedLocked(_ kept: Persisted, _ early: Persisted) -> Persisted {
         // The notes are those of another app, as in `configure`.
-        if let old = kept.appId, let new = early.appId, old != new { return early }
+        if let old = kept.appId, let new = early.appId, old != new {
+            var all = early
+            (all.installationMark, all.registration) = (kept.installationMark, kept.registration)
+            return all
+        }
         var all = kept
         all.appId = early.appId ?? kept.appId
         if let optedIn = chosenUnread.optedIn { all.optedIn = optedIn }
@@ -597,8 +611,10 @@ final class PushCore: @unchecked Sendable {
         let isNew = update { () -> Bool in
             guard configuration != new else { return false }
             if let old = persisted.appId, old != new.appId {
-                // The notes are those of another app.
+                // The notes are those of another app. Of them, only which installation this app made: see `installation(create:)`.
+                let (mark, registration) = (persisted.installationMark, persisted.registration)
                 persisted = Persisted()
+                (persisted.installationMark, persisted.registration) = (mark, registration)
                 (proofs, refusedSubjects) = ([:], [])
             }
             persisted.appId = new.appId
@@ -828,9 +844,6 @@ final class PushCore: @unchecked Sendable {
     }
 
     func logout() {
-        let someoneWas = locked { stateLocked().userId != nil }
-        // Who wrote to them is theirs. With nobody logged in there is nothing to forget at every launch.
-        if someoneWas { environment.system.forgetConversations() }
         update {
             // The next person did not open what this one did. With nobody logged in
             // nothing ends: many apps call this at every launch.
@@ -1079,8 +1092,8 @@ final class PushCore: @unchecked Sendable {
         let store = known ?? environment.secrets(nil)
         let found: Installation?
         do { found = try store.load() } catch { throw PushError.keychainUnavailable }
-        let (notes, heldFor) = locked { (persisted, holdLocked()) }
-        let app = appId ?? found?.appId
+        let (notes, heldFor, own) = locked { (persisted, holdLocked(), identity) }
+        let app = appId ?? found.map { notes.appId ?? $0.appId }
         if app == nil {
             // Erased already, and nothing asked since.
             if notes.erased { return }
@@ -1089,12 +1102,15 @@ final class PushCore: @unchecked Sendable {
             if notes == Persisted() { throw PushError.notInitialized }
         }
         if known == nil { farewells.use(environment.farewells(nil)) }
-        // The one of another app is for its own server, which nobody waits for.
-        if let found, found.appId != app {
+        // The one that this app was before is for its own server, which nobody waits for. Any other is of another app of the same
+        // keychain group, which goes on with it: what this one has is in memory, if it was set up before that one wrote over it.
+        let isBefore = found.map { $0.appId != app && $0.mark == notes.installationMark } ?? false
+        let isNeighbour = found.map { $0.appId != app } ?? false && !isBefore
+        if isBefore, let found {
             do { try farewells.add(found) } catch { throw PushError.keychainUnavailable }
-        } else if let found {
+        } else if let mine = isNeighbour ? own.flatMap({ $0.appId == app ? $0 : nil }) : found {
             if heldFor != nil { throw PushError.refused(status: 429) }
-            let server = PushServer(installation: found, transport: environment.transport)
+            let server = PushServer(installation: mine, transport: environment.transport)
             switch await server.send("DELETE", ["device"]) {
             case .success: break
             case .failure(.offline): throw PushError.offline
@@ -1106,7 +1122,7 @@ final class PushCore: @unchecked Sendable {
                 throw PushError.refused(status: refusal.status)
             }
         }
-        do { try store.delete() } catch { throw PushError.keychainUnavailable }
+        do { if !isNeighbour { try store.delete() } } catch { throw PushError.keychainUnavailable }
         environment.system.unregisterForRemoteNotifications()
         update {
             // Whatever the notes say, read or not, goes.
@@ -1142,7 +1158,7 @@ final class PushCore: @unchecked Sendable {
     private func run() async {
         while true {
             await syncOnce()
-            farewells.kick(current: locked { identity?.deviceId })
+            sayFarewells()
             let again = locked { () -> Bool in
                 if needsAnother {
                     needsAnother = false
@@ -1153,6 +1169,13 @@ final class PushCore: @unchecked Sendable {
             }
             if !again { return }
         }
+    }
+
+    /// Only once the server of this app has the phone: with a wrong app id, the device of before is the only one there is.
+    /// Or once the person asked that nothing stays.
+    private func sayFarewells() {
+        let (may, current) = locked { (configuration != nil && (persisted.erased || persisted.lastReport != nil && identity != nil), identity?.deviceId) }
+        if may { farewells.kick(current: current) }
     }
 
     func waitUntilIdle() async {
@@ -1248,7 +1271,9 @@ final class PushCore: @unchecked Sendable {
             let moved = found?.appId == configuration.appId && found?.baseURL != base
             if found?.appId != configuration.appId {
                 guard create else { return nil }
-                if let found { try farewells.add(found) }
+                // Only one that this app made, as its own notes say: the keychain group may be of several apps of the team, and the
+                // one of another app is a device that is in use.
+                if let found, found.mark == locked({ persisted.installationMark }) { try farewells.add(found) }
                 found = Installation.new(appId: configuration.appId, appKey: configuration.appKey, baseURL: base)
                 try secrets.save(found!)
             } else if found?.appKey != configuration.appKey || found?.baseURL != base {

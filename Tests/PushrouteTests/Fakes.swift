@@ -46,7 +46,7 @@ final class FakeServer: PushTransport, @unchecked Sendable {
     private var _raw: [(String, HTTPAnswer)] = []
     private var _retryAfter: String?
     private var _activities: [String: String] = [:]
-    let app: String, key = "pk_demo"
+    var app: String, key = "pk_demo"
 
     init(app: String = "demo") { self.app = app }
 
