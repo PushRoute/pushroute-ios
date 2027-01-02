@@ -3,7 +3,7 @@
 Every change to the public API of the SDK. Calls of an earlier version keep working: they are added to, or deprecated, and never
 removed in a minor version. For earlier versions, see "From an earlier version" in the [guide](docs/guide.md).
 
-## Unreleased
+## 0.7.0 - 2027-01-02
 
 ### Added
 
