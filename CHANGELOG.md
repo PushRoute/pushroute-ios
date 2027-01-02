@@ -5,6 +5,13 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 
 ## 0.7.0 - 2027-01-02
 
+### Known problems
+
+- **`Push.eraseData()` called before `Push.initialize`, in an app that shares its keychain group with another app of the team.** It may erase
+  the device of the other app, which then registers as a new one, or return with no error while the device of this app is still at the
+  platform. Versions 0.5.0 to 0.6.0 have it too. Call `initialize` first, and give each app a keychain group of its own, shared only with its
+  extensions. An app that is alone in its group is not affected. The next version fixes it.
+
 ### Added
 
 - **Widgets and controls that the backend has drawn again**: the SDK tells the platform which there are, and draws them again when a message says
