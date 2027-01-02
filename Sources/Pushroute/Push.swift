@@ -23,7 +23,8 @@ public enum Push {
     ///
     /// With other values, as from a menu that changes the environment, the SDK goes on with those at once. Another `appId`
     /// starts from nothing: a new device with no tags, no groups and nobody logged in, while the device of the app
-    /// before is erased from its server, with no connection as soon as there is one.
+    /// before is erased from its server, but only once the new app has registered this phone, and only if this app made that
+    /// device: with a wrong `appId` it stays. A server that does not answer is asked again for up to 30 days.
     /// - Parameters:
     ///   - appKey: the app's public key. It is not a secret.
     ///   - baseURL: the root of the platform's API for the SDK, as in `https://api.pushroute.dev`.
@@ -100,9 +101,9 @@ public enum Push {
     /// The language of `User.setLanguage` and the switch of `optOut()` are forgotten too.
     /// Make no other change until it returns: it would be erased with the rest.
     ///
-    /// Before `initialize` it uses what an earlier launch left in the keychain. With
-    /// nothing there it forgets what waits to be sent, and throws
-    /// `PushError.notInitialized` only when nothing does.
+    /// Before `initialize` it uses what an earlier launch left. With nothing there it forgets what waits to be sent.
+    /// It throws `PushError.notInitialized` when there is nothing at all, and when what is in the keychain may be of
+    /// another app that shares the group: call `initialize` first, which says which app this is.
     public static func eraseData() async throws {
         try await core.erase()
         await desk.forget()

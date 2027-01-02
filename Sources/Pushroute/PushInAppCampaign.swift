@@ -33,12 +33,15 @@ struct InAppCampaign: Codable, Equatable, Sendable {
     let hoursApart: Double
     /// Somebody tries it on this phone since then: it shows at once, once, and counts nothing.
     let test: Double?
+    /// The window of the store, and nothing of ours. Nil in what an earlier version kept.
+    private let review: Bool?
+    var isReview: Bool { review == true }
 
     /// Under which it is remembered here.
     var key: String { test.map { "\(id)@\(Int($0))" } ?? id }
 
     var message: PushInAppMessage {
-        PushInAppMessage(id: id, form: form, title: title, body: body, buttons: buttons, event: event, isTest: test != nil)
+        PushInAppMessage(id: id, form: form, title: title, body: body, buttons: buttons, event: event, isTest: test != nil, asksForReview: isReview)
     }
 
     var asksForPermission: Bool { buttons.contains { $0.action == .permission } }
@@ -47,11 +50,13 @@ struct InAppCampaign: Codable, Equatable, Sendable {
         guard let fields = value as? [String: Any],
               let id = fields["id"] as? String, PushLimits.isId(id),
               let ticket = fields["ticket"] as? String, PushLimits.isId(ticket),
-              let form = (fields["form"] as? String).flatMap(PushInAppMessage.Form.init(rawValue:)),
-              let title = fields["title"] as? String, !title.isEmpty, title.utf8.count <= Self.maxText,
+              let said = fields["form"] as? String,
+              let form = said == "review" ? .card : PushInAppMessage.Form(rawValue: said),
+              let title = fields["title"] as? String, !title.isEmpty || said == "review", title.utf8.count <= Self.maxText,
               let body = fields["body"] as? String, body.utf8.count <= Self.maxText,
               let light = Self.palette(fields["light"]), let dark = Self.palette(fields["dark"]) else { return nil }
         (self.id, self.ticket, self.form, self.title, self.body, self.light, self.dark) = (id, ticket, form, title, body, light, dark)
+        review = said == "review" ? true : nil
         if let said = fields["position"] {
             guard let known = (said as? String).flatMap(Position.init(rawValue:)) else { return nil }
             position = known
@@ -62,10 +67,11 @@ struct InAppCampaign: Codable, Equatable, Sendable {
         for entry in fields["buttons"] as? [Any] ?? [] {
             guard let button = entry as? [String: Any], let id = button["id"] as? String, PushLimits.isId(id), seen.insert(id).inserted,
                   let text = button["text"] as? String, !text.isEmpty, text.utf8.count <= Self.maxText,
-                  let action = (button["action"] as? String).flatMap(PushInAppButton.Action.init(rawValue:)) else { return nil }
+                  let said = button["action"] as? String,
+                  let action = said == "review" ? .close : PushInAppButton.Action(rawValue: said) else { return nil }
             let url = PushMessage.link(button["url"])
             if action == .link, url == nil { return nil }
-            buttons.append(PushInAppButton(id: id, text: text, action: action, url: action == .link ? url : nil))
+            buttons.append(PushInAppButton(id: id, text: text, action: action, url: action == .link ? url : nil, review: said == "review" ? true : nil))
         }
         guard buttons.count <= 2 else { return nil }
         self.buttons = buttons
@@ -306,6 +312,8 @@ final class InAppStore: @unchecked Sendable {
             if campaign.test != nil { return past.times == 0 }
             if let start = campaign.startsAt, now < start { return false }
             if let end = campaign.endsAt, now >= end { return false }
+            // Whichever message it was that asked.
+            if campaign.isReview, let asked = kept.past[Self.review], (0..<campaign.hoursApart * 3_600).contains(now - asked.last) { return false }
             // A clock that was set back does not hide it for ever.
             let since = now - past.last
             return past.times < campaign.times && (past.times == 0 || since < 0 || since >= campaign.hoursApart * 3_600)
@@ -322,6 +330,14 @@ final class InAppStore: @unchecked Sendable {
             past.last = now
             kept.past[campaign.key] = past
         }
+        if campaign.isReview, campaign.test == nil { askedForReview() }
+    }
+
+    /// When any message asked for a review. No id has a `#`.
+    private static let review = "#review"
+
+    func askedForReview() {
+        update { kept.past[Self.review, default: .init()].last = now().timeIntervalSince1970 }
     }
 
     /// What to tell the server of it, or nil when it knows already.
@@ -329,7 +345,9 @@ final class InAppStore: @unchecked Sendable {
         update {
             guard campaign.test == nil else { return nil }
             let what = button.map { "\(event.rawValue).\($0)" } ?? event.rawValue
-            guard kept.past[campaign.key, default: .init()].said.insert(what).inserted else { return nil }
+            let isNew = kept.past[campaign.key, default: .init()].said.insert(what).inserted
+            // The server counts a review once too, and has to know when the last one was.
+            guard isNew || campaign.isReview || button.map({ id in campaign.buttons.contains { $0.id == id && $0.asksForReview } }) == true else { return nil }
             return InAppReport(campaign: campaign.id, ticket: campaign.ticket, event: event, button: button)
         }
     }

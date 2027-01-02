@@ -36,7 +36,8 @@ protocol PushSecretStore: Sendable {
     /// not be taken for a new one.
     func load() throws -> Installation?
     func save(_ installation: Installation) throws
-    func delete() throws
+    /// Only this one: in a shared group another app may have written its own over it.
+    func delete(_ installation: Installation) throws
 }
 
 /// The keychain. The item stays on this device: a backup restored on another
@@ -82,6 +83,19 @@ struct KeychainSecretStore: PushSecretStore {
             status = SecItemAdd(new as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw Failure(status: status) }
+    }
+
+    /// With no access group a delete takes the item of every group of the app away, and one of them may be of another app.
+    func delete(_ installation: Installation) throws {
+        var found: CFTypeRef?
+        let query = item.merging([kSecReturnAttributes: true, kSecMatchLimit: kSecMatchLimitAll]) { $1 }
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        if status == errSecItemNotFound { return }
+        guard status == errSecSuccess else { throw Failure(status: status) }
+        for one in found as? [[CFString: Any]] ?? [] {
+            let store = KeychainSecretStore(accessGroup: one[kSecAttrAccessGroup] as? String, account: account)
+            if try store.load()?.deviceId == installation.deviceId { try store.delete() }
+        }
     }
 
     func delete() throws {

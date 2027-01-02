@@ -145,6 +145,55 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(world.system.forgotten, 2)
     }
 
+    /// Until somebody else comes the phone still gets messages, as those for everybody.
+    func testWhoWroteAfterALogoutIsNotForTheNextPerson() async throws {
+        let world = World()
+        let core = await world.launch()
+        core.login(user: "user-1", proof: "p")
+        core.logout()
+        await core.waitUntilIdle()
+        XCTAssertEqual(world.system.forgotten, 1)
+        // In another launch too.
+        let next = await world.launch()
+        XCTAssertEqual(world.system.forgotten, 1)
+        next.login(user: "user-2", proof: "p")
+        XCTAssertEqual(world.system.forgotten, 2)
+        next.login(user: "user-2", proof: "p2")
+        XCTAssertEqual(world.system.forgotten, 2)
+        // And after an erase.
+        await next.waitUntilIdle()
+        try await next.erase()
+        let before = world.system.forgotten
+        next.login(user: "user-3", proof: "p")
+        XCTAssertEqual(world.system.forgotten, before + 1)
+        await next.waitUntilIdle()
+    }
+
+    /// The messages for the last one come until the server hears who is there now.
+    func testWhoWroteUntilTheServerHeardIsForgottenToo() async {
+        let world = World()
+        let core = await world.launch()
+        let (one, two) = (proof(expiring: world.clock.now + 600), proof(expiring: world.clock.now + 600, "y"))
+        world.server.accept(proof: one)
+        world.server.accept(proof: two)
+        core.login(user: "user-1", proof: one)
+        await core.waitUntilIdle()
+        world.server.offline = true
+        core.login(user: "user-2", proof: two)
+        await core.waitUntilIdle()
+        XCTAssertEqual(world.system.forgotten, 1)
+        world.server.offline = false
+        await sync(core)
+        XCTAssertEqual(world.device.user, "user-2")
+        XCTAssertEqual(world.system.forgotten, 2)
+        // A server that lost the device does not make another person of the same one.
+        world.server.forgetEverything()
+        core.setGroup("offers", joined: true)
+        await core.waitUntilIdle()
+        XCTAssertEqual(world.device.user, "user-2")
+        XCTAssertEqual(world.system.forgotten, 2)
+    }
+
     func testTheSystemForgetsThemWhenAnotherPersonComesOrTheLoginEnds() async {
         let world = World()
         let core = await world.launch()

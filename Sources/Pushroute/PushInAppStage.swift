@@ -1,4 +1,5 @@
 #if os(iOS)
+import StoreKit
 import UIKit
 
 extension PushCore {
@@ -43,6 +44,17 @@ extension PushCore {
         window.isHidden = false
         self.window = window
         if window.isModal { below.endEditing(true) }
+        return true
+    }
+
+    func askForReview() -> Bool {
+        let scenes = ApplePushSystem.application?.connectedScenes.compactMap { $0 as? UIWindowScene } ?? []
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive && $0.session.role == .windowApplication }) else { return false }
+        if #available(iOS 16, *) {
+            AppStore.requestReview(in: scene)
+        } else {
+            SKStoreReviewController.requestReview(in: scene)
+        }
         return true
     }
 

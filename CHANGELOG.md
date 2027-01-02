@@ -3,14 +3,46 @@
 Every change to the public API of the SDK. Calls of an earlier version keep working: they are added to, or deprecated, and never
 removed in a minor version. For earlier versions, see "From an earlier version" in the [guide](docs/guide.md).
 
+## Unreleased
+
+**Not tried on a real phone yet**: neither the window of Apple, alone or after a button, nor what is under "Fixed". The tests stand in for both.
+
+### Added
+
+- **Reviews**: a message inside the app may ask for a review in the App Store, with nothing to add in the app. Either the window of Apple
+  alone, or a button of a message, which asks once the message has gone. Apple decides whether its window shows. The SDK asks once in 120 days
+  at most. `PushInAppMessage.asksForReview` and `PushInAppButton.asksForReview` say that it is one of these. Such a message has empty texts and the
+  form `.card`, and such a button the action `.close`: a `switch` over either goes on compiling. In the `dictionary` of both, `asksForReview` is there
+  only when it is true, and a wrapper passes it on.
+
+### Fixed
+
+- **`Push.eraseData()` erases the device of this app and no other**, when several apps of a team share a keychain group. In versions 0.5.0 to
+  0.7.0, called before `Push.initialize`, it could erase the device of another app of the group. It now throws `PushError.notInitialized` when what is in the keychain may be of another app, and
+  erases nothing: call `initialize` first.
+- **`Push.eraseData()` throws when the keychain has the credentials of another app of the group instead of its own.** In the same versions it
+  could end with no error while the device of this app was still at the platform. It throws, or erases its own device if this run of the app knows it. An app
+  that was written over and then called `initialize` is a new device, and the one before can only be erased from your backend: the log warns.
+  **One case is left**: if that other app then erased its own data, the keychain has nothing, and `eraseData()` called before `initialize`
+  still ends with no error while the device of this app stays at the platform. To avoid it, give each app a keychain group of its own and name
+  it in `initialize(..., keychainAccessGroup:)`.
+- **`Push.eraseData()` leaves the credentials of other apps in the keychain.** In an app with a keychain group of its own first and a shared one
+  second, it also deleted the ones of another app in the shared group: that app registered as a new device, and its device of before stayed at
+  the platform with nobody to erase it.
+- The system also forgets who wrote to the person in a chat between a `logout` and the next `login`, and until the platform heard of the change.
+  Who logged in next could see them in the suggestions.
+- The device in use is never erased as the one of an app before, also when the keychain cannot be written.
+
 ## 0.7.0 - 2027-01-02
 
 ### Known problems
 
-- **`Push.eraseData()` called before `Push.initialize`, in an app that shares its keychain group with another app of the team.** It may erase
-  the device of the other app, which then registers as a new one, or return with no error while the device of this app is still at the
-  platform. Versions 0.5.0 to 0.6.0 have it too. Call `initialize` first, and give each app a keychain group of its own, shared only with its
-  extensions. An app that is alone in its group is not affected. The next version fixes it.
+- **`Push.eraseData()` in an app that shares a keychain group with another app of the team.** Called before `Push.initialize`, it may erase the
+  device of the other app, or return with no error while the device of this app is still at the platform. When the app also has a group of its
+  own, it deletes the credentials of the other app from the phone, and that one registers as a new device: also after `initialize`, if that
+  was given no `keychainAccessGroup`. Versions 0.5.0 to 0.6.0 have it too. Share no group with another app, or name the one of this app alone
+  in `initialize(..., keychainAccessGroup:)` and call it first. An app that shares no group with another is not affected. The next version
+  fixes it.
 
 ### Added
 

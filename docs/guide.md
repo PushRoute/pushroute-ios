@@ -56,7 +56,7 @@ and add the library `Pushroute` to the app target and to the notification servic
 a `Package.swift`:
 
 ```swift
-dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.7.0")],
+dependencies: [.package(url: "https://github.com/PushRoute/pushroute-ios.git", from: "0.8.0")],
 targets: [.target(name: "App", dependencies: [.product(name: "Pushroute", package: "pushroute-ios")])]
 ```
 
@@ -126,7 +126,8 @@ both targets share a group; it needs no configuration of its own. Open the app o
 extension has nothing to read.
 
 **Each app needs a group of its own**, shared only with its extensions. Two apps of one team with the same group write over the device of
-each other, and each registers as a new one whenever the other was opened.
+each other, and each registers as a new one whenever the other was opened. The one before stays at the platform, and `Push.eraseData()` cannot
+reach it any more: the log warns of it, and only your backend can erase it.
 
 If the shared group cannot be first in the entitlements, name it, with the team prefix, in both places:
 `Push.initialize(..., keychainAccessGroup: "ABCDE12345.com.example.shared")` and, in the extension,
@@ -598,6 +599,16 @@ For each thing that happens one message shows, the most important; the others wa
 talks to the server anyway, once an hour at most, and only if the app has some. A message that a later platform describes in a way this version
 does not know is left out, and the others show.
 
+From 0.8.0 on, a message may ask for a review of the app, with nothing to add in the app:
+
+- One that is only the window of Apple. The SDK asks for it when what you chose in the console happens; `message.asksForReview` says so in
+  `shouldShow`, and its texts are empty. For who reads `form`, it is a `.card`.
+- A button of a message. The SDK asks Apple once the message has gone from the screen; `event.button.asksForReview` says so in `onButton`,
+  and its `action` is `.close`. With the page of the App Store chosen in the console it is a link like any other.
+
+Apple decides whether its window shows, three times a year to each person at most, and does not say it. In TestFlight it never shows, and in
+a build of Xcode it always does. The SDK asks once in 120 days at most.
+
 ### Erasing
 
 ```swift
@@ -610,9 +621,10 @@ the token back to the system. Nothing is left: not the tags, the groups or the l
 has handled. An app with a language of its own calls `setLanguage` again; that alone registers nothing.
 
 If the server cannot be reached, or asked to wait, it throws and nothing changes. Make no other change until it returns:
-it would be erased with the rest. It also works before `initialize`, with what an earlier launch left in the keychain;
-with no credentials there, it forgets what was asked for and not sent. It throws `PushError.notInitialized` only when
-there is nothing at all.
+it would be erased with the rest. It also works before `initialize`, with what an earlier launch left;
+with no credentials in the keychain, it forgets what was asked for and not sent. It throws `PushError.notInitialized` when
+there is nothing at all, and when what is in the keychain may be of another app that shares the group, as in an app that was just installed or
+after that other app was opened. Nothing is erased then: call `initialize` first.
 
 It answers for the app of the last `initialize`. If this phone was a device of another app before, and the server of that one has not
 heard that it is not, erasing does not wait for it: the SDK goes on asking it for up to 30 days since the change, whenever the app runs
@@ -927,7 +939,8 @@ Focus may let that person through. The service extension does it. The app needs 
 
 - The notifications of a conversation go together, unless the message has a `group`.
 - The photo is fetched as the pictures are. Without it the system draws the initials.
-- iOS learns who writes to the person, to suggest them. `Push.logout()` and `Push.eraseData()` make it forget.
+- iOS learns who writes to the person, to suggest them. `Push.logout()` and `Push.eraseData()` make it forget,
+  and the next login forgets who wrote meanwhile.
 - `willDeliver(_:message:)` runs before the name and the photo are put.
 
 ## What the SDK adds to an app
@@ -956,7 +969,7 @@ and no contacts.
 |---|---|
 | A random device id made by the SDK, and a random secret that proves later calls come from the same installation (the platform keeps only its hash) | Every call, and never to another address: a redirection is not followed |
 | The app's public key | Every call |
-| The name and the version of the SDK, as `pushroute-ios/0.7.0` | Every call |
+| The name and the version of the SDK, as `pushroute-ios/0.8.0` | Every call |
 | That it is iOS, the push token Apple gives the app, and whether the build is a development one | Registration |
 | The language (the system's first preferred language, or the one the app set) | Registration |
 | The time zone the phone is set to, as `America/Sao_Paulo`. It is a setting and not a place: the location is never read | Registration, and again when it changes |
@@ -991,7 +1004,7 @@ when nothing changes), and the device's IP address as with any request.
   id and secret. After 30 days without an answer it goes, the next time that the app runs.
 - In the app's preferences: the tags, groups and user id as last confirmed, the changes still to send, the
   switch, the language, the last registration including the push token and the time zone, the id and the time of the last message
-  opened, when the groups and tags taken away lately were, and until when the server asked to wait. Never the secret, never a proof.
+  opened, when the groups and tags taken away lately were, until when the server asked to wait, and whether somebody logged out and nobody came since. Never the secret, never a proof.
   Apart from them, the tokens of the Live Activities and of the widgets it told the platform.
 
 - Also in the preferences, the messages inside the app that are for this device, and how many times and when each was shown. Their
@@ -1060,6 +1073,11 @@ And a message says some things that only one of them can do. What does nothing i
 | `sound` | A file of the app | From Android 8 on, the sound is the one of the channel |
 
 ## From an earlier version
+
+### 0.8.0
+
+Change the version of the package: the calls of 0.7.0 are the same, and what it kept on the phone is still good. New: [messages that ask for a
+review](#messages-inside-the-app) of the app, which whoever writes them turns on in the console.
 
 ### 0.7.0
 

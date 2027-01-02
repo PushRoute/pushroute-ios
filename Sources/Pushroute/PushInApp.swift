@@ -16,7 +16,7 @@ public struct PushInAppMessage: Equatable, Sendable {
     public let id: String
     /// How it is drawn.
     public let form: Form
-    /// The title, never empty.
+    /// The title, never empty but when it `asksForReview`.
     public let title: String
     /// The text under the title. It may be empty.
     public let body: String
@@ -26,6 +26,9 @@ public struct PushInAppMessage: Equatable, Sendable {
     public let event: String?
     /// Somebody tries it on this phone, from the console.
     public let isTest: Bool
+    /// Nothing of ours shows: Apple is asked for its window to review the app, and decides whether it does. Then there are
+    /// no texts nor buttons, and `form` is `.card`.
+    public let asksForReview: Bool
 }
 
 /// A button of a message inside the app.
@@ -48,6 +51,10 @@ public struct PushInAppButton: Codable, Equatable, Sendable {
     public let action: Action
     /// Where it leads, for `.link`.
     public let url: URL?
+    /// It asks Apple for its window to review the app, which may not show. Then `action` is `.close`.
+    public var asksForReview: Bool { review == true }
+    /// Nil in what an earlier version kept.
+    var review: Bool?
 }
 
 /// A button of a message inside the app was pressed. The message closes, and the SDK does what

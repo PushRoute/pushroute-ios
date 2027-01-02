@@ -7,6 +7,8 @@ import Foundation
     func show(_ campaign: InAppCampaign, image: InAppPicture?, ended: @escaping @MainActor (PushInAppButton?) -> Void) -> Bool
     /// Takes away what is shown, and calls its `ended`.
     func dismiss()
+    /// Asks Apple for its window to review the app, in the screen of the app. False when there is none to ask in.
+    func askForReview() -> Bool
 }
 
 /// Decides when a message shows: one for each thing that happens, one at a time, the most
@@ -48,9 +50,13 @@ import Foundation
     private(set) var current: InAppCampaign?
     /// Which showing `current` is of: what comes late of another one is not.
     private var turn = 0
+    /// Until then the window of the store may be on the screen: Apple does not say when it goes, nor whether it is there.
+    private var behindStore: TimeInterval = 0
 
     /// How long something that happened waits for the messages to come from the server.
     static let patience: TimeInterval = 30
+    /// How long a message stays behind the window of the store.
+    static let storePatience: TimeInterval = 30
     /// Away for longer than this, coming back is opening the app again.
     static let session: TimeInterval = 30 * 60
 
@@ -144,6 +150,10 @@ import Foundation
         stopWaiting?()
         stopWaiting = nil
         guard isActive, !isPaused, current == nil, stage != nil else { return }
+        guard now >= behindStore else {
+            if !pending.isEmpty { stopWaiting = environment.wait(behindStore - now) { [weak self] in self?.step() } }
+            return
+        }
         let ready = pending.filter { $0.due <= now }
         let next = ready.first { $0.campaign.test != nil } ?? ready.max { $0.campaign.priority < $1.campaign.priority }
         if let next {
@@ -169,6 +179,10 @@ import Foundation
             step()
             return
         }
+        if campaign.isReview {
+            askForReview(next)
+            return
+        }
         current = campaign
         turn += 1
         let mine = turn
@@ -182,6 +196,21 @@ import Foundation
             guard let self, self.turn == mine else { return }
             self.present(next, image: image)
         }
+    }
+
+    private func askForReview(_ next: Pending) {
+        let campaign = next.campaign
+        guard let stage, stage.askForReview() else {
+            // Nowhere to ask in yet. It waits, as a message that has nowhere to be drawn.
+            pending.append(next)
+            stopWaiting?()
+            stopWaiting = environment.wait(1) { [weak self] in self?.step() }
+            return
+        }
+        behindStore = environment.now() + Self.storePatience
+        store.shown(campaign)
+        tell(campaign, .shown)
+        step()
     }
 
     private func present(_ next: Pending, image: InAppPicture?) {
@@ -224,7 +253,12 @@ import Foundation
         buttonHandlers.sorted { $0.key < $1.key }.forEach { $0.value(event) }
         if !event.isPrevented {
             switch button.action {
-            case .close: break
+            case .close:
+                // Ours is gone from the screen by now, so the window of Apple is not lost under it.
+                if button.asksForReview, stage?.askForReview() == true {
+                    behindStore = environment.now() + Self.storePatience
+                    store.askedForReview()
+                }
             case .link: button.url.map(environment.open)
             case .permission: environment.ask()
             }

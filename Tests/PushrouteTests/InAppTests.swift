@@ -31,6 +31,17 @@ func campaign(_ id: String, _ more: [String: Any] = [:]) -> [String: Any] {
     }
 
     func dismiss() { end(nil) }
+
+    /// How many times the store was asked, and whether there is a screen to ask in.
+    var reviews = 0, hasScreen = true
+    /// Whether ours was still on the screen.
+    var wasUnder = false
+    func askForReview() -> Bool {
+        guard hasScreen else { return false }
+        wasUnder = wasUnder || ended != nil
+        reviews += 1
+        return true
+    }
     func press(_ button: String) { end(campaign?.buttons.first { $0.id == button }) }
 
     private func end(_ button: PushInAppButton?) {

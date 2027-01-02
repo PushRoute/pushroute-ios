@@ -140,21 +140,23 @@ extension PushRefusal {
 }
 
 extension PushInAppButton {
-    /// Keys: `id`, `text`, `action`, `url`.
+    /// Keys: `id`, `text`, `action`, `url` and, only if it does, `asksForReview`.
     public var dictionary: [String: Any] {
         var fields: [String: Any] = ["id": id, "text": text, "action": action.rawValue]
         fields["url"] = url?.absoluteString
+        if asksForReview { fields["asksForReview"] = true }
         return fields
     }
 }
 
 extension PushInAppMessage {
-    /// Keys: `id`, `form`, `title`, `body`, `buttons`, `event`, `isTest`.
+    /// Keys: `id`, `form`, `title`, `body`, `buttons`, `event`, `isTest` and, only if it does, `asksForReview`.
     public var dictionary: [String: Any] {
         var fields: [String: Any] = [
             "id": id, "form": form.rawValue, "title": title, "body": body, "buttons": buttons.map(\.dictionary), "isTest": isTest,
         ]
         fields["event"] = event
+        if asksForReview { fields["asksForReview"] = true }
         return fields
     }
 }

@@ -1061,15 +1061,86 @@ final class RecoveryTests: XCTestCase {
         XCTAssertEqual(Array(other.devices.keys), [neighbour])
         XCTAssertEqual(first.secrets.item?.deviceId, neighbour)
 
-        // And not set up yet, in another launch: what is in the keychain is not its own.
-        _ = await open(first, first.server.app)
+        // And not set up yet, in another launch: what is in the keychain is not its own, and its own is still at the server.
+        let again = await open(first, first.server.app)
+        again.setGroup("offers", joined: true)
+        await again.waitUntilIdle()
+        let left = again.state.deviceId!
         let next = await open(second, "other").state.deviceId!
         let late = first.process()
-        try await late.erase()
-        await late.farewells.waitUntilIdle()
+        await refusesToErase(late, .notInitialized)
+        XCTAssertNotNil(first.server.devices[left])
         XCTAssertNotNil(other.devices[next])
         XCTAssertEqual(first.secrets.item?.deviceId, next)
         XCTAssertFalse(other.lines.contains("DELETE /device"))
+    }
+
+    private func refusesToErase(_ core: PushCore, _ expected: PushError, line: UInt = #line) async {
+        do {
+            try await core.erase()
+            XCTFail("it must throw", line: line)
+        } catch {
+            XCTAssertEqual(error as? PushError, expected, line: line)
+        }
+        await core.farewells.waitUntilIdle()
+    }
+
+    func testErasingBeforeInitializeWithNoNotesLeavesWhatIsInTheKeychain() async {
+        let (first, second, other) = neighbours()
+        let neighbour = await open(second, "other").state.deviceId!
+        let new = first.process()
+        await refusesToErase(new, .notInitialized)
+        // Nor when something was asked for.
+        new.setGroup("offers", joined: true)
+        await refusesToErase(new, .notInitialized)
+        XCTAssertEqual(new.state.groups, ["offers"])
+        XCTAssertEqual(Array(other.devices.keys), [neighbour])
+        XCTAssertEqual(first.secrets.item?.deviceId, neighbour)
+    }
+
+    func testErasingBeforeInitializeErasesTheDeviceThatTheNotesAreOf() async throws {
+        let world = World()
+        await settled(world)
+        try await world.process().erase()
+        XCTAssertTrue(world.server.devices.isEmpty)
+        XCTAssertNil(world.secrets.item)
+    }
+
+    func testErasingErasesItsOwnDeviceWhenAnotherAppTookTheItemAway() async throws {
+        let (first, second, _) = neighbours()
+        let core = await open(first, first.server.app)
+        let mine = core.state.deviceId!
+        try await open(second, "other").erase()
+        XCTAssertNil(first.secrets.item)
+        try await core.erase()
+        XCTAssertNil(first.server.devices[mine])
+    }
+
+    func testErasingDoesNotSayThatItIsDoneWithTheDeviceOfAnotherAppInTheKeychain() async {
+        let (first, second, other) = neighbours()
+        let mine = await open(first, first.server.app).state.deviceId!
+        let neighbour = await open(second, "other").state.deviceId!
+        let core = first.process()
+        // As a phone that is unlocked right after the app started.
+        first.secrets.isLocked = true
+        core.configure(PushConfiguration(appId: first.server.app, appKey: first.appKey, baseURL: first.baseURL))
+        first.secrets.isLocked = false
+        await refusesToErase(core, .keychainUnavailable)
+        XCTAssertNotNil(first.server.devices[mine])
+        XCTAssertNotNil(other.devices[neighbour])
+    }
+
+    func testTheDeviceInUseIsNeverSaidGoodbye() async throws {
+        let world = World()
+        await settled(world)
+        let real = world.deviceId
+        // As left by a change to another app that could write this list and then not the keychain.
+        try world.farewells.save([Farewell(installation: world.secrets.item!, since: world.clock.now.timeIntervalSince1970)])
+        world.farewells.full = true
+        let core = await open(world, world.server.app)
+        XCTAssertEqual(core.state.deviceId, real)
+        XCTAssertFalse(world.server.lines.contains("DELETE /device"))
+        XCTAssertEqual(Array(world.server.devices.keys), [real])
     }
 
     func testAWrongAppIdLeavesTheDeviceOfTheFirst() async {

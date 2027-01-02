@@ -350,15 +350,23 @@ final class FakeSecrets: PushSecretStore, @unchecked Sendable {
 
     func load() throws -> Installation? { try lock.guarded { _loads += 1; if _isLocked { throw Locked() }; return _item } }
     func save(_ installation: Installation) throws { try lock.guarded { _saves += 1; if _isLocked { throw Locked() }; _item = installation } }
-    func delete() throws { try lock.guarded { if _isLocked { throw Locked() }; _item = nil } }
+    func delete(_ installation: Installation) throws {
+        try lock.guarded { if _isLocked { throw Locked() }; if _item?.deviceId == installation.deviceId { _item = nil } }
+    }
 }
 
 final class FakeFarewells: FarewellStore, @unchecked Sendable {
     private let lock = NSLock()
     private var kept: [Farewell] = []
+    private var _full = false
+    /// What is saved is not kept.
+    var full: Bool {
+        get { lock.guarded { _full } }
+        set { lock.guarded { _full = newValue } }
+    }
     var all: [Farewell] { lock.guarded { kept } }
     func load() -> [Farewell] { all }
-    func save(_ waiting: [Farewell]) { lock.guarded { kept = waiting } }
+    func save(_ waiting: [Farewell]) throws { try lock.guarded { if _full { throw FakeSecrets.Locked() }; kept = waiting } }
 }
 
 final class FakeStorage: PushStorage, @unchecked Sendable {
