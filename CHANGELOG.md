@@ -5,6 +5,8 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 
 ## Unreleased
 
+## 0.7.0 - 2027-01-02
+
 ### Added
 
 - **Widgets and controls that the backend has drawn again**: the SDK tells the platform which there are, and draws them again when a message says
