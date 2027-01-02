@@ -24,10 +24,12 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 
 ### Known problems
 
-- **`Push.eraseData()` called before `Push.initialize`, in an app that shares its keychain group with another app of the team.** It may erase
-  the device of the other app, which then registers as a new one, or return with no error while the device of this app is still at the
-  platform. Versions 0.5.0 to 0.6.0 have it too. Call `initialize` first, and give each app a keychain group of its own, shared only with its
-  extensions. An app that is alone in its group is not affected. The next version fixes it.
+- **`Push.eraseData()` in an app that shares a keychain group with another app of the team.** Called before `Push.initialize`, it may erase the
+  device of the other app, or return with no error while the device of this app is still at the platform. When the app also has a group of its
+  own, it deletes the credentials of the other app from the phone, and that one registers as a new device: also after `initialize`, if that
+  was given no `keychainAccessGroup`. Versions 0.5.0 to 0.6.0 have it too. Share no group with another app, or name the one of this app alone
+  in `initialize(..., keychainAccessGroup:)` and call it first. An app that shares no group with another is not affected. The next version
+  fixes it.
 
 ### Added
 
