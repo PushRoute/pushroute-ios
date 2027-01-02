@@ -5,6 +5,8 @@ removed in a minor version. For earlier versions, see "From an earlier version" 
 
 ## Unreleased
 
+## 0.8.0 - 2027-01-02
+
 **Not tried on a real phone yet**: neither the window of Apple, alone or after a button, nor what is under "Fixed". The tests stand in for both.
 
 ### Added
