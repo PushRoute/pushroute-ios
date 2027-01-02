@@ -3,6 +3,23 @@
 Every change to the public API of the SDK. Calls of an earlier version keep working: they are added to, or deprecated, and never
 removed in a minor version. For earlier versions, see "From an earlier version" in the [guide](docs/guide.md).
 
+## Unreleased
+
+### Fixed
+
+- **`Push.eraseData()` erases the device of this app and no other**, when several apps of a team share a keychain group. In versions 0.5.0 to
+  0.7.0, called before `Push.initialize`, it could erase the device of another app of the group. It now throws `PushError.notInitialized` when what is in the keychain may be of another app, and
+  erases nothing: call `initialize` first.
+- **`Push.eraseData()` does not say that it is done while the device of this app is still at the platform**, as it could in the same versions
+  when another app of the group had written over its credentials. It throws, or erases its own device if this run of the app knows it. An app
+  that was written over and then called `initialize` is a new device, and the one before can only be erased from your backend: the log warns.
+- **`Push.eraseData()` leaves the credentials of other apps in the keychain.** In an app with a keychain group of its own first and a shared one
+  second, it also deleted the ones of another app in the shared group: that app registered as a new device, and its device of before stayed at
+  the platform with nobody to erase it.
+- The system also forgets who wrote to the person in a chat between a `logout` and the next `login`, and until the platform heard of the change.
+  Who logged in next could see them in the suggestions.
+- The device in use is never erased as the one of an app before, also when the keychain cannot be written.
+
 ## 0.7.0 - 2027-01-02
 
 ### Known problems

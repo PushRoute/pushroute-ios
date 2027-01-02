@@ -178,6 +178,8 @@ struct Persisted: Codable, Equatable, Sendable {
     /// Grows when a server has to be told everything again: it lost the device, or it is another server or device. For
     /// what is told apart from the queue, as the Live Activities.
     var registration = 0
+    /// Somebody logged out and nobody has come since: who writes to this phone meanwhile is not for the next one.
+    var personLeft: Bool?
 
     struct Opened: Codable, Equatable, Sendable { let message: String, at: Double }
 
@@ -185,7 +187,7 @@ struct Persisted: Codable, Equatable, Sendable {
 
     enum CodingKeys: CodingKey {
         case appId, tags, groups, user, queue, nextId, parkedLogin, optedIn, language, lastReport, reportedAt,
-             installationMark, erased, rekeyedAt, lastOpened, timezoneRefusedAt, waitUntil, removedAt, registration
+             installationMark, erased, rekeyedAt, lastOpened, timezoneRefusedAt, waitUntil, removedAt, registration, personLeft
     }
 
     /// Notes written by another version may lack a field: each has its default.
@@ -211,6 +213,7 @@ struct Persisted: Codable, Equatable, Sendable {
         waitUntil = (try? box.decodeIfPresent(Double.self, forKey: .waitUntil)) ?? nil
         removedAt = (try? box.decodeIfPresent([String: Double].self, forKey: .removedAt)) ?? [:]
         registration = (try? box.decodeIfPresent(Int.self, forKey: .registration)) ?? 0
+        personLeft = (try? box.decodeIfPresent(Bool.self, forKey: .personLeft)) ?? nil
     }
 }
 
@@ -369,18 +372,24 @@ final class PushCore: @unchecked Sendable {
         let before = persisted
         let wereUnread = notesUnread
         let result = body()
-        if persisted != before, !notesUnread { environment.storage.save(try? JSONEncoder().encode(persisted)) }
         let state = stateLocked()
         var listeners: [@Sendable (PushState) -> Void] = []
         // Whoever the notes name was there all along.
         let isAnother = state.userId != published.userId && !(wereUnread && !notesUnread && !persisted.erased)
-        let last = published.userId
+        let leaves = isAnother && published.userId != nil
+        // Until the server hears who it is for, a message for the last one still comes.
+        let leftServer = before.user != nil && persisted.user != before.user && state.userId != before.user
+        let hadLeft = before.personLeft == true
+        let isWaiting = leaves || hadLeft || persisted.personLeft == true
+        persisted.personLeft = isWaiting && state.userId == nil ? true : nil
+        // Who wrote to somebody is theirs, and so is who wrote after they left: it is forgotten again when the next one comes.
+        let forgets = leaves || leftServer || isWaiting && (state.userId != nil || !hadLeft)
+        if persisted != before, !notesUnread { environment.storage.save(try? JSONEncoder().encode(persisted)) }
         if state != published {
             published = state
             listeners = Array(observers.values)
         }
         let personHandler = isAnother ? self.personHandler : nil
-        let someoneLeft = isAnother && last != nil
         let registrationHandler = persisted.registration > before.registration ? self.registrationHandler : nil
         var answered: [CheckedContinuation<Bool, Never>] = []
         let outcome = waiters.isEmpty ? nil : outcomeLocked()
@@ -408,10 +417,9 @@ final class PushCore: @unchecked Sendable {
         // At once, and before the app hears of it: what was theirs is not for who comes next.
         if isAnother {
             inAppStore.use(person: state.userId)
-            // Who wrote to them is theirs.
-            if someoneLeft { environment.system.forgetConversations() }
             personHandler?()
         }
+        if forgets { environment.system.forgetConversations() }
         registrationHandler?()
         if asksForToken { environment.system.registerForRemoteNotifications() }
         defer { answered.forEach { $0.resume(returning: outcome == true) } }
@@ -427,17 +435,16 @@ final class PushCore: @unchecked Sendable {
             log.log(.warning, "what the last launch kept cannot be read yet: nothing is sent until it is")
             return
         }
-        let someoneLeft = update { () -> Bool in
-            guard notesUnread else { return false }
+        update {
+            guard notesUnread else { return }
             notesUnread = false
             let early = persisted
             persisted = kept
             let last = stateLocked().userId
             persisted = joinedLocked(kept, early)
+            if last != nil, last != stateLocked().userId { persisted.personLeft = true }
             environment.storage.save(try? JSONEncoder().encode(persisted))
-            return last != nil && last != stateLocked().userId
         }
-        if someoneLeft { environment.system.forgetConversations() }
         inAppStore.readLeft(person: state.userId)
         log.log(.info, "the phone was unlocked: what the last launch kept is read")
     }
@@ -1092,23 +1099,33 @@ final class PushCore: @unchecked Sendable {
         let store = known ?? environment.secrets(nil)
         let found: Installation?
         do { found = try store.load() } catch { throw PushError.keychainUnavailable }
-        let (notes, heldFor, own) = locked { (persisted, holdLocked(), identity) }
-        let app = appId ?? found.map { notes.appId ?? $0.appId }
+        let (notes, heldFor, own, unread) = locked { (persisted, holdLocked(), identity, notesUnread) }
+        let app = appId ?? notes.appId
         if app == nil {
             // Erased already, and nothing asked since.
             if notes.erased { return }
             // With no credentials here the server has nothing of this phone that it could be
             // asked to erase. What was asked before `initialize`, or came in a backup, goes.
-            if notes == Persisted() { throw PushError.notInitialized }
+            // With some, and nothing that says whose they are, they may be of another app of the same keychain group.
+            if found != nil || notes == Persisted() { throw PushError.notInitialized }
+        }
+        // The one that this app was before is for its own server, which nobody waits for.
+        let isBefore = found.map { $0.appId != app && $0.mark == notes.installationMark } ?? false
+        // What this app has in memory is its own, whatever another app of the same keychain group did to the item since. With
+        // nothing in memory the notes say which one it made, and with no such note, the app id.
+        var mine = own.flatMap { $0.appId == app ? $0 : nil }
+        if mine == nil, !notes.erased, let found, found.appId == app,
+           known != nil || notes.installationMark == nil || found.mark == notes.installationMark {
+            mine = found
+        }
+        // Another app wrote over the device of this one, which is still at the server and cannot be erased from here.
+        if mine == nil, !isBefore, found != nil, unread || notes.installationMark != nil {
+            throw known == nil ? PushError.notInitialized : PushError.keychainUnavailable
         }
         if known == nil { farewells.use(environment.farewells(nil)) }
-        // The one that this app was before is for its own server, which nobody waits for. Any other is of another app of the same
-        // keychain group, which goes on with it: what this one has is in memory, if it was set up before that one wrote over it.
-        let isBefore = found.map { $0.appId != app && $0.mark == notes.installationMark } ?? false
-        let isNeighbour = found.map { $0.appId != app } ?? false && !isBefore
         if isBefore, let found {
             do { try farewells.add(found) } catch { throw PushError.keychainUnavailable }
-        } else if let mine = isNeighbour ? own.flatMap({ $0.appId == app ? $0 : nil }) : found {
+        } else if let mine {
             if heldFor != nil { throw PushError.refused(status: 429) }
             let server = PushServer(installation: mine, transport: environment.transport)
             switch await server.send("DELETE", ["device"]) {
@@ -1122,7 +1139,7 @@ final class PushCore: @unchecked Sendable {
                 throw PushError.refused(status: refusal.status)
             }
         }
-        do { if !isNeighbour { try store.delete() } } catch { throw PushError.keychainUnavailable }
+        do { if let one = isBefore ? found : mine { try store.delete(one) } } catch { throw PushError.keychainUnavailable }
         environment.system.unregisterForRemoteNotifications()
         update {
             // Whatever the notes say, read or not, goes.
@@ -1130,6 +1147,7 @@ final class PushCore: @unchecked Sendable {
             persisted = Persisted()
             persisted.appId = app ?? notes.appId
             persisted.erased = true
+            persisted.personLeft = notes.personLeft
             refusedSubjects = []
             (identity, token, proofs, heldClicks, heldLink) = (nil, nil, [:], [], nil)
         }
@@ -1273,7 +1291,12 @@ final class PushCore: @unchecked Sendable {
                 guard create else { return nil }
                 // Only one that this app made, as its own notes say: the keychain group may be of several apps of the team, and the
                 // one of another app is a device that is in use.
-                if let found, found.mark == locked({ persisted.installationMark }) { try farewells.add(found) }
+                let made = locked { persisted.installationMark }
+                if let found, found.mark == made {
+                    try farewells.add(found)
+                } else if found != nil, made != nil {
+                    log.log(.warning, "another app wrote over the device of this one, which starts as a new one: each app needs a keychain group of its own")
+                }
                 found = Installation.new(appId: configuration.appId, appKey: configuration.appKey, baseURL: base)
                 try secrets.save(found!)
             } else if found?.appKey != configuration.appKey || found?.baseURL != base {

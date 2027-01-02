@@ -74,10 +74,14 @@ final class Farewells: @unchecked Sendable {
     /// - Parameter current: the device that this phone is, which is never one of them.
     func kick(current: String?) {
         locked {
-            guard running == nil, let waiting = try? waitingLocked(), !waiting.isEmpty else { return }
-            if waiting.contains(where: { $0.installation.deviceId == current }) {
-                try? keepLocked(waiting.filter { $0.installation.deviceId != current })
+            guard let kept = try? waitingLocked() else { return }
+            let waiting = kept.filter { $0.installation.deviceId != current }
+            if waiting.count < kept.count {
+                // Also when it cannot be written: a goodbye to the device in use would leave the phone without notifications.
+                known = waiting
+                try? store?.save(waiting)
             }
+            guard running == nil, !waiting.isEmpty else { return }
             let now = Set(waiting.map(\.installation.deviceId))
             running = Task { await self.run(now) }
         }

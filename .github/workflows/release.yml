@@ -58,16 +58,38 @@ jobs:
           git push origin "refs/tags/$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "::notice::Published $version"
-      # The page of the version, with what is new.
-      - if: steps.tag.outputs.version != ''
-        run: |
+
+  # The page of the version, with what is new. Apart: with the tag the version is out, whatever happens here, and this job can
+  # run again alone.
+  page:
+    needs: tag
+    if: needs.tag.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # GitHub answers an error now and then, and may have made the page all the same.
+      - run: |
           git show "$VERSION:CHANGELOG.md" | awk -v v="$VERSION" '/^## /{on = ($2 == v); next} on' > "$RUNNER_TEMP/notes.md"
-          gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          for wait in 10 30 60 120 0; do
+            if gh release view "$VERSION" > /dev/null 2>&1; then exit 0; fi
+            if gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"; then exit 0; fi
+            sleep "$wait"
+          done
+          echo "::error::$VERSION is published, and has no page: run this job again"
+          exit 1
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.tag.outputs.version }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.tag.outputs.version }}
 
   # As an app gets it. The version is out by now: if this fails, the next one has the fix.
+  # "Cancelled" after 15 minutes with no steps is not this limit: GitHub had no Mac free, and the job is to be run again.
   install:
     needs: tag
     if: needs.tag.outputs.version != ''
